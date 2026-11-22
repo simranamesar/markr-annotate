@@ -33,7 +33,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="AI-Assisted Image Annotation", lifespan=lifespan)
+app = FastAPI(title="Markr — AI-Assisted Image Annotation", lifespan=lifespan)
 
 
 # ---------------- Classes ----------------

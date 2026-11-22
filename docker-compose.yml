@@ -1,4 +1,4 @@
-# One-command start:  docker compose up
+# Markr — one-command start:  docker compose up
 #
 # Phase 1 ships the `api` service (annotation UI + REST API + export).
 # Phase 2 adds a `model` service (GPU: detector + SAM) that `api` calls over

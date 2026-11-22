@@ -1,4 +1,6 @@
-# AI-Assisted Image Annotation Platform
+# Markr — AI-Assisted Image Annotation Platform
+
+*Mark it. Measure it. Export it.*
 
 A local web app for labeling images with bounding boxes and polygon masks,
 **manually or with AI assistance**, that **logs its own effort** so it can
