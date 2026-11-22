@@ -1,0 +1,29 @@
+# One-command start:  docker compose up
+#
+# Phase 1 ships the `api` service (annotation UI + REST API + export).
+# Phase 2 adds a `model` service (GPU: detector + SAM) that `api` calls over
+# HTTP; its stub interface is in backend/app/assist.py. The commented block
+# below is the shape it will take on the datalab GPU host.
+
+services:
+  api:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/data               # persist SQLite + uploaded images
+                                   # (in-container DATA resolves to /data)
+    environment:
+      - PYTHONUNBUFFERED=1
+
+  # model:
+  #   build: ./model
+  #   ports:
+  #     - "9000:9000"
+  #   deploy:
+  #     resources:
+  #       reservations:
+  #         devices:
+  #           - driver: nvidia
+  #             count: 1
+  #             capabilities: [gpu]

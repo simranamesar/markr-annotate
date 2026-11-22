@@ -1,0 +1,22 @@
+# data (images + sqlite) is runtime state, not source
+data/
+*.db
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+
+# model weights (downloaded at setup, cited in report)
+weights/
+*.pth
+*.pt
+*.onnx
+
+# os / editor
+.DS_Store
+.idea/
+.vscode/

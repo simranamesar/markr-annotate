@@ -1,0 +1,47 @@
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  color: #1a1a1a;
+  background: #f4f5f7;
+}
+header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 10px 16px; background: #1f2937; color: #fff;
+}
+header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+.modes { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.muted { color: #6b7280; font-size: 12px; }
+header .muted { color: #cbd5e1; }
+
+#layout { display: grid; grid-template-columns: 220px 1fr 260px; height: calc(100vh - 52px); }
+aside { background: #fff; border-right: 1px solid #e5e7eb; overflow-y: auto; padding: 12px; }
+#right { border-right: none; border-left: 1px solid #e5e7eb; }
+aside h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: #374151; margin: 4px 0 8px; }
+section { margin-bottom: 20px; }
+
+#stage { display: flex; flex-direction: column; min-width: 0; }
+#toolbar { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: #fff; border-bottom: 1px solid #e5e7eb; flex-wrap: wrap; }
+#canvas-wrap { flex: 1; overflow: auto; display: flex; align-items: center; justify-content: center; background: #e5e7eb; }
+canvas { background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.2); cursor: crosshair; }
+
+button { font-size: 13px; padding: 5px 10px; border: 1px solid #d1d5db; background: #fff; border-radius: 6px; cursor: pointer; }
+button:hover { background: #f3f4f6; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+.tool.active { background: #2563eb; color: #fff; border-color: #2563eb; }
+select, input[type=file] { font-size: 13px; padding: 4px; }
+
+ul { list-style: none; margin: 0; padding: 0; }
+#image-list li, #ann-list li {
+  padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 13px;
+  display: flex; justify-content: space-between; align-items: center; gap: 6px;
+}
+#image-list li:hover, #ann-list li:hover { background: #f3f4f6; }
+#image-list li.active { background: #dbeafe; }
+#ann-list li.selected { background: #fef3c7; }
+.badge { font-size: 10px; padding: 1px 6px; border-radius: 10px; background: #e5e7eb; color: #374151; }
+.badge.proposal { background: #fde68a; }
+.badge.edited { background: #bfdbfe; }
+.swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; margin-right: 5px; }
+a { text-decoration: none; }
+#right section a button { width: 100%; margin-bottom: 6px; text-align: left; }

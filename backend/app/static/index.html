@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI-Assisted Image Annotation</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <h1>AI-Assisted Image Annotation</h1>
+    <div class="modes">
+      <label>Mode:
+        <select id="mode">
+          <option value="manual">Manual</option>
+          <option value="assisted">AI-assisted</option>
+        </select>
+      </label>
+      <span id="assist-note" class="muted">AI assist is added in phase 2</span>
+    </div>
+  </header>
+
+  <div id="layout">
+    <aside id="sidebar">
+      <section>
+        <h2>Images</h2>
+        <input type="file" id="upload" accept="image/*" multiple>
+        <ul id="image-list"></ul>
+      </section>
+    </aside>
+
+    <main id="stage">
+      <div id="toolbar">
+        <label>Class:
+          <select id="class-select"></select>
+        </label>
+        <button data-tool="box" class="tool active">Box</button>
+        <button data-tool="polygon" class="tool">Polygon</button>
+        <button id="undo">Undo</button>
+        <button id="delete-sel" disabled>Delete selected</button>
+        <span id="hint" class="muted">Pick a class, then drag a box or click polygon points (Enter/double-click to close).</span>
+      </div>
+      <div id="canvas-wrap">
+        <canvas id="canvas"></canvas>
+      </div>
+    </main>
+
+    <aside id="right">
+      <section>
+        <h2>Annotations</h2>
+        <ul id="ann-list"></ul>
+      </section>
+      <section>
+        <h2>Export</h2>
+        <a href="/api/export/coco" download="annotations_coco.json"><button>COCO JSON</button></a>
+        <a href="/api/export/yolo?segmentation=false" download><button>YOLO (boxes)</button></a>
+        <a href="/api/export/yolo?segmentation=true" download><button>YOLO (masks)</button></a>
+      </section>
+      <section>
+        <h2>Effort this image</h2>
+        <div id="effort" class="muted">time: 0.0s · clicks: 0</div>
+      </section>
+    </aside>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
