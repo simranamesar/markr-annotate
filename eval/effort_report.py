@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Effort report: manual vs assisted, from Markr's logged events.
+
+Reads the SQLite DB directly and summarises seconds/image and clicks/image per
+mode, plus proposal accept/edit/reject rates. This is the "effort saved" half of
+the evaluation. Pure stdlib; if SciPy is present it adds a significance test.
+
+Usage:
+    python eval/effort_report.py --db data/annotate.db [--csv out.csv]
+"""
+import argparse
+import sqlite3
+import statistics as st
+from pathlib import Path
+
+
+def median_iqr(xs):
+    if not xs:
+        return (0.0, 0.0, 0.0)
+    xs = sorted(xs)
+    q1 = st.quantiles(xs, n=4)[0] if len(xs) > 1 else xs[0]
+    q3 = st.quantiles(xs, n=4)[2] if len(xs) > 1 else xs[0]
+    return (st.median(xs), q1, q3)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--db", default="data/annotate.db")
+    ap.add_argument("--csv", default="")
+    args = ap.parse_args()
+
+    conn = sqlite3.connect(args.db)
+    conn.row_factory = sqlite3.Row
+
+    per_image = conn.execute(
+        "SELECT image_id, mode, (t_end - t_start) AS secs, clicks FROM events "
+        "WHERE type='image_done' AND t_start IS NOT NULL AND t_end IS NOT NULL"
+    ).fetchall()
+
+    by_mode = {"manual": {"secs": [], "clicks": []},
+               "assisted": {"secs": [], "clicks": []}}
+    for r in per_image:
+        if r["mode"] in by_mode and r["secs"] is not None:
+            by_mode[r["mode"]]["secs"].append(r["secs"])
+            by_mode[r["mode"]]["clicks"].append(r["clicks"] or 0)
+
+    print("# Markr effort report\n")
+    print(f"Images timed: manual={len(by_mode['manual']['secs'])}, "
+          f"assisted={len(by_mode['assisted']['secs'])}\n")
+    print("| metric | manual (med [IQR]) | assisted (med [IQR]) | speed-up |")
+    print("|---|---|---|---|")
+    for metric in ("secs", "clicks"):
+        m = median_iqr(by_mode["manual"][metric])
+        a = median_iqr(by_mode["assisted"][metric])
+        ratio = (m[0] / a[0]) if a[0] else float("nan")
+        label = "seconds/image" if metric == "secs" else "clicks/image"
+        print(f"| {label} | {m[0]:.1f} [{m[1]:.1f}-{m[2]:.1f}] | "
+              f"{a[0]:.1f} [{a[1]:.1f}-{a[2]:.1f}] | {ratio:.2f}x |")
+
+    # proposal review behaviour
+    counts = {t: conn.execute("SELECT COUNT(*) FROM events WHERE type=?", (t,)).fetchone()[0]
+              for t in ("preannotate", "accept", "reject", "ai_mask", "create", "edit", "delete")}
+    props = counts["accept"] + counts["reject"]
+    print("\n## Proposal review")
+    print(f"- detector proposals reviewed: {props} "
+          f"(accepted {counts['accept']}, rejected {counts['reject']})")
+    if props:
+        print(f"- accept rate: {counts['accept']/props*100:.0f}%")
+    print(f"- AI click-to-mask annotations: {counts['ai_mask']}")
+    print(f"- purely manual creates: {counts['create']}")
+
+    # optional significance test (unpaired; note the caveat)
+    try:
+        from scipy.stats import mannwhitneyu
+        if by_mode["manual"]["secs"] and by_mode["assisted"]["secs"]:
+            u, p = mannwhitneyu(by_mode["manual"]["secs"],
+                                by_mode["assisted"]["secs"], alternative="greater")
+            print(f"\nMann-Whitney U (manual>assisted seconds): U={u:.0f}, p={p:.4f}")
+            print("(For a within-subject design use a paired Wilcoxon on matched images.)")
+    except ImportError:
+        print("\n(Install scipy for a significance test.)")
+
+    if args.csv:
+        import csv
+        with open(args.csv, "w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["image_id", "mode", "seconds", "clicks"])
+            for r in per_image:
+                w.writerow([r["image_id"], r["mode"], r["secs"], r["clicks"]])
+        print(f"\nwrote {args.csv}")
+    conn.close()
+
+
+if __name__ == "__main__":
+    main()

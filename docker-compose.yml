@@ -1,9 +1,11 @@
 # Markr — one-command start:  docker compose up
 #
-# Phase 1 ships the `api` service (annotation UI + REST API + export).
-# Phase 2 adds a `model` service (GPU: detector + SAM) that `api` calls over
-# HTTP; its stub interface is in backend/app/assist.py. The commented block
-# below is the shape it will take on the datalab GPU host.
+#   api    : annotation UI + REST API + export (light, CPU)
+#   model  : detector + SAM click-to-mask (torch). CPU by default; add the GPU
+#            override for datalab:
+#              docker compose -f docker-compose.yml -f docker-compose.gpu.yml up
+#
+# Open http://localhost:8000
 
 services:
   api:
@@ -11,19 +13,28 @@ services:
     ports:
       - "8000:8000"
     volumes:
-      - ./data:/data               # persist SQLite + uploaded images
-                                   # (in-container DATA resolves to /data)
+      - ./data:/data                 # SQLite + uploaded images (in-container DATA=/data)
     environment:
       - PYTHONUNBUFFERED=1
+      - MARKR_MODEL_URL=http://model:9000
+    depends_on:
+      - model
+    restart: unless-stopped
 
-  # model:
-  #   build: ./model
-  #   ports:
-  #     - "9000:9000"
-  #   deploy:
-  #     resources:
-  #       reservations:
-  #         devices:
-  #           - driver: nvidia
-  #             count: 1
-  #             capabilities: [gpu]
+  model:
+    build: ./model
+    ports:
+      - "9000:9000"
+    volumes:
+      - ./weights:/weights           # cache model weights across restarts
+    environment:
+      - PYTHONUNBUFFERED=1
+      - MARKR_DEVICE=auto            # auto -> cuda if available, else cpu
+      - MARKR_SAM_MODEL=facebook/sam-vit-base
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; urllib.request.urlopen('http://localhost:9000/health'); " ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+    restart: unless-stopped

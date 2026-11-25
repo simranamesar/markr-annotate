@@ -1,28 +1,25 @@
-// Manual annotation tool. Vanilla JS + canvas; all drawing/editing/effort
-// logic is ours. Boxes and polygons, select + delete, undo, and per-image
-// effort logging (time, clicks) that feeds the manual-vs-assisted study.
+// Markr annotation tool. Vanilla JS + canvas; all drawing/editing/effort logic
+// is ours. Manual tools (box, polygon) + AI assist (detector pre-annotation and
+// SAM click-to-mask). Per-image effort (time, clicks, accept/edit/reject) is
+// logged for the manual-vs-assisted study. If the model service is down, the
+// assist controls disable and manual annotation keeps working.
 
 const API = "";
 const canvas = document.getElementById("canvas");
 const ctx = canvas.getContext("2d");
 
-let classes = [];
-let classColors = {};
-let currentClassId = null;
+let classes = [], classColors = {}, currentClassId = null;
 let tool = "box";
-let image = null;          // {id, width, height}
-let imgEl = new Image();
-let annotations = [];      // loaded from server, each has id
-let draft = null;          // in-progress shape
-let selectedId = null;
-
-// effort tracking for the current image
+let image = null, imgEl = new Image();
+let annotations = [], draft = null, selectedId = null, drawTo = null;
+let modelOK = false;
+let embedState = { imageId: null, pending: false };   // SAM embedding per image
+let smart = null;                                       // active click-to-mask session
 let effort = { open: null, clicks: 0, mode: "manual" };
 
 const palette = ["#2563eb","#dc2626","#16a34a","#d97706","#7c3aed","#0891b2",
   "#db2777","#65a30d","#ea580c","#4f46e5","#0d9488","#be123c"];
 
-// ---------------- setup ----------------
 async function init() {
   classes = await (await fetch(`${API}/api/classes`)).json();
   const sel = document.getElementById("class-select");
@@ -36,15 +33,11 @@ async function init() {
   sel.onchange = () => (currentClassId = parseInt(sel.value));
 
   document.querySelectorAll(".tool").forEach(b => {
-    b.onclick = () => {
-      document.querySelectorAll(".tool").forEach(x => x.classList.remove("active"));
-      b.classList.add("active");
-      tool = b.dataset.tool;
-      draft = null; redraw();
-    };
+    b.onclick = () => selectTool(b.dataset.tool);
   });
   document.getElementById("undo").onclick = undoLast;
   document.getElementById("delete-sel").onclick = deleteSelected;
+  document.getElementById("preannotate").onclick = preAnnotate;
   document.getElementById("mode").onchange = e => { effort.mode = e.target.value; };
   document.getElementById("upload").onchange = handleUpload;
 
@@ -52,19 +45,116 @@ async function init() {
   canvas.addEventListener("mousemove", onMove);
   canvas.addEventListener("mouseup", onUp);
   canvas.addEventListener("dblclick", onDblClick);
-  window.addEventListener("keydown", e => {
-    if (e.key === "Enter" && draft && tool === "polygon") finishPolygon();
-    if (e.key === "Escape") { draft = null; redraw(); }
-  });
+  canvas.addEventListener("contextmenu", e => e.preventDefault());
+  window.addEventListener("keydown", onKey);
 
+  // study-mode controls
+  const scls = document.getElementById("study-class");
+  classes.forEach(c => { const o = document.createElement("option");
+    o.value = c.id; o.textContent = c.name; scls.appendChild(o); });
+  document.getElementById("study-build").onclick = buildStudy;
+  document.getElementById("study-next").onclick = studyNext;
+  document.getElementById("study-stop").onclick = stopStudy;
+
+  await checkModel();
   await loadImages();
+  await loadStudy();
+  setInterval(() => { if (image) redraw(); }, 1000);  // live timer
+}
+
+// ---------------- study mode ----------------
+let study = null;   // {participant, total, done, items, cursor}
+
+async function loadStudy(participant = "p1") {
+  const plan = await (await fetch(`${API}/api/study/plan?participant=${participant}`)).json();
+  if (plan.total > 0) { study = plan; study.cursor = plan.items.findIndex(i => !i.done);
+    if (study.cursor < 0) study.cursor = plan.total - 1; enterStudy(); }
+  renderStudy();
+}
+async function buildStudy() {
+  const imgs = await (await fetch(`${API}/api/images`)).json();
+  if (!imgs.length) { toast("Upload images first.", "err"); return; }
+  const body = { image_ids: imgs.map(i => i.id),
+    class_id: parseInt(document.getElementById("study-class").value),
+    assignment: document.getElementById("study-assignment").value,
+    participant: document.getElementById("study-participant").value || "p1" };
+  study = await (await fetch(`${API}/api/study/plan`, { method: "POST",
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
+  study.cursor = 0; enterStudy(); renderStudy(); gotoStudyImage();
+}
+function enterStudy() {
+  document.getElementById("study-active").style.display = "";
+  document.getElementById("study-setup").style.display = "none";
+}
+function stopStudy() {
+  study = null;
+  document.getElementById("mode").disabled = false;
+  document.getElementById("study-active").style.display = "none";
+  document.getElementById("study-setup").style.display = "";
+}
+async function studyNext() {
+  if (!study) return;
+  await flushEffort();
+  await fetch(`${API}/api/study/item/${study.items[study.cursor].order_index}/done`,
+    { method: "POST" });
+  study.items[study.cursor].done = 1;
+  if (study.cursor < study.total - 1) { study.cursor++; gotoStudyImage(); }
+  else toast("Study complete \u2713 run eval/effort_report.py", "ok");
+  renderStudy();
+}
+async function gotoStudyImage() {
+  const item = study.items[study.cursor];
+  const imgs = await (await fetch(`${API}/api/images`)).json();
+  const im = imgs.find(i => i.id === item.image_id);
+  if (im) { await openImage(im); applyStudyItem(item); }
+}
+function applyStudyItem(item) {
+  const modeSel = document.getElementById("mode");
+  modeSel.value = item.mode; modeSel.disabled = true;
+  effort.mode = item.mode;
+  if (item.class_id) {
+    currentClassId = item.class_id;
+    document.getElementById("class-select").value = item.class_id;
+  }
+  renderStudy();
+}
+function renderStudy() {
+  if (!study) return;
+  const item = study.items[study.cursor];
+  document.getElementById("study-progress").textContent =
+    `Image ${study.cursor + 1} / ${study.total} · ${study.done} done`;
+  document.getElementById("study-target").innerHTML =
+    `Label: <b>${item.class_name || "any"}</b> · mode: <b>${item.mode}</b> (locked)`;
+}
+
+function selectTool(t) {
+  tool = t; draft = null; smart = null;
+  document.querySelectorAll(".tool").forEach(x =>
+    x.classList.toggle("active", x.dataset.tool === t));
+  redraw();
+}
+
+async function checkModel() {
+  try {
+    const h = await (await fetch(`${API}/api/model/health`)).json();
+    modelOK = !!h.available;
+    const note = document.getElementById("assist-note");
+    const dot = document.getElementById("model-dot");
+    note.textContent = modelOK
+      ? `model ready · ${h.device || "?"}`
+      : "model offline · manual only";
+    if (dot) dot.classList.toggle("on", modelOK);
+  } catch { modelOK = false; }
+  document.getElementById("preannotate").disabled = !modelOK;
+  const smartBtn = document.querySelector('[data-tool="smart"]');
+  if (smartBtn) { smartBtn.disabled = !modelOK; smartBtn.title =
+    modelOK ? "AI click-to-mask" : "model service offline"; }
 }
 
 // ---------------- images ----------------
 async function handleUpload(e) {
   for (const file of e.target.files) {
-    const fd = new FormData();
-    fd.append("file", file);
+    const fd = new FormData(); fd.append("file", file);
     await fetch(`${API}/api/images`, { method: "POST", body: fd });
   }
   e.target.value = "";
@@ -89,10 +179,11 @@ async function loadImages() {
 }
 
 async function openImage(im) {
-  await flushEffort();                 // record effort on previous image
-  image = im;
-  selectedId = null; draft = null;
-  effort = { open: performance.now(), clicks: 0, mode: document.getElementById("mode").value };
+  await flushEffort();
+  image = im; selectedId = null; draft = null; smart = null;
+  embedState = { imageId: null, pending: false };
+  effort = { open: performance.now(), clicks: 0,
+             mode: document.getElementById("mode").value };
   logEvent({ image_id: im.id, type: "image_open", mode: effort.mode });
 
   imgEl = new Image();
@@ -105,23 +196,28 @@ async function openImage(im) {
 }
 
 function updateActiveImage() {
-  document.querySelectorAll("#image-list li").forEach(li => {
-    li.classList.toggle("active", li.textContent.startsWith(`#${image.id}`));
-  });
+  document.querySelectorAll("#image-list li").forEach(li =>
+    li.classList.toggle("active", li.textContent.startsWith(`#${image.id}`)));
 }
 
-// ---------------- drawing ----------------
+// ---------------- geometry helpers ----------------
 function pos(e) {
   const r = canvas.getBoundingClientRect();
-  return [
-    (e.clientX - r.left) * (canvas.width / r.width),
-    (e.clientY - r.top) * (canvas.height / r.height),
-  ];
+  return [(e.clientX - r.left) * (canvas.width / r.width),
+          (e.clientY - r.top) * (canvas.height / r.height)];
+}
+function polyBBox(flat) {
+  const xs = flat.filter((_, i) => i % 2 === 0), ys = flat.filter((_, i) => i % 2 === 1);
+  const x = Math.min(...xs), y = Math.min(...ys);
+  return [x, y, Math.max(...xs) - x, Math.max(...ys) - y];
 }
 
+// ---------------- mouse / keyboard ----------------
 function onDown(e) {
-  if (!image || currentClassId == null) return;
+  if (!image) return;
   const [x, y] = pos(e);
+  if (tool === "smart") return onSmartClick(x, y, e);
+  if (currentClassId == null) return;
   if (tool === "box") {
     draft = { type: "box", x0: x, y0: y, x1: x, y1: y };
   } else if (tool === "polygon") {
@@ -135,69 +231,167 @@ function onMove(e) {
   if (!draft) return;
   const [x, y] = pos(e);
   if (draft.type === "box") { draft.x1 = x; draft.y1 = y; redraw(); }
-  else if (draft.type === "polygon") { redraw(drawTo = [x, y]); }
+  else if (draft.type === "polygon") redraw([x, y]);
 }
-let drawTo = null;
 function onUp(e) {
   if (draft && draft.type === "box") {
     effort.clicks++;
     const x = Math.min(draft.x0, draft.x1), y = Math.min(draft.y0, draft.y1);
     const w = Math.abs(draft.x1 - draft.x0), h = Math.abs(draft.y1 - draft.y0);
     draft = null;
-    if (w > 3 && h > 3) saveAnnotation([x, y, w, h], null);
+    if (w > 3 && h > 3) saveAnnotation([x, y, w, h], null, "manual");
     else redraw();
   }
 }
 function onDblClick() { if (draft && tool === "polygon") finishPolygon(); }
+function onKey(e) {
+  if (e.key === "Enter") {
+    if (draft && tool === "polygon") finishPolygon();
+    else if (smart && smart.preview) commitSmart();
+  }
+  if (e.key === "Escape") { draft = null; smart = null; redraw(); }
+}
 
 function finishPolygon() {
   if (draft.pts.length < 3) { draft = null; redraw(); return; }
-  const xs = draft.pts.map(p => p[0]), ys = draft.pts.map(p => p[1]);
-  const x = Math.min(...xs), y = Math.min(...ys);
-  const w = Math.max(...xs) - x, h = Math.max(...ys) - y;
   const flat = draft.pts.flat();
   draft = null;
-  saveAnnotation([x, y, w, h], [flat]);
+  saveAnnotation(polyBBox(flat), [flat], "manual");
 }
 
+// ---------------- AI: detector pre-annotation ----------------
+async function preAnnotate() {
+  if (!image || !modelOK) return;
+  const btn = document.getElementById("preannotate");
+  btn.disabled = true; btn.textContent = "Detecting…";
+  const t0 = performance.now();
+  try {
+    const conf = 0.5;
+    const res = await fetch(`${API}/api/images/${image.id}/detect?conf=${conf}`,
+      { method: "POST" });
+    if (!res.ok) throw new Error(await res.text());
+    const data = await res.json();
+    logEvent({ image_id: image.id, type: "preannotate", mode: "assisted",
+               t_start: t0 / 1000, t_end: performance.now() / 1000,
+               meta: { created: data.created.length,
+                       skipped: data.skipped_unknown_classes } });
+    annotations = await (await fetch(`${API}/api/images/${image.id}/annotations`)).json();
+    redraw(); renderAnnList(); refreshCount();
+  } catch (err) {
+    toast("Pre-annotation failed: " + err.message, "err");
+  } finally {
+    btn.disabled = false; btn.textContent = "Pre-annotate (AI)";
+  }
+}
+
+// ---------------- AI: SAM click-to-mask ----------------
+async function ensureEmbedded() {
+  if (embedState.imageId === image.id) return true;
+  if (embedState.pending) return false;
+  embedState.pending = true;
+  setHint("Preparing image for AI segmentation…");
+  try {
+    const r = await fetch(`${API}/api/images/${image.id}/embed`, { method: "POST" });
+    if (!r.ok) throw new Error(await r.text());
+    embedState.imageId = image.id;
+    return true;
+  } catch (e) {
+    toast("Could not prepare image: " + e.message, "err");
+    return false;
+  } finally {
+    embedState.pending = false; setHint();
+  }
+}
+
+async function onSmartClick(x, y, e) {
+  if (!modelOK || currentClassId == null) return;
+  if (!smart || smart.imageId !== image.id)
+    smart = { imageId: image.id, points: [], labels: [], preview: null };
+  const positive = !(e.shiftKey || e.button === 2);  // shift/right-click = negative
+  smart.points.push([x, y]); smart.labels.push(positive ? 1 : 0);
+  effort.clicks++;
+  if (!(await ensureEmbedded())) return;
+  setHint("Segmenting…");
+  try {
+    const r = await fetch(`${API}/api/images/${image.id}/segment`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ points: smart.points, labels: smart.labels }) });
+    if (!r.ok) throw new Error(await r.text());
+    const { polygons } = await r.json();
+    smart.preview = polygons;
+    setHint("Add clicks to refine · Enter to accept · Esc to cancel");
+  } catch (err) {
+    setHint("Segment failed: " + err.message);
+  }
+  redraw();
+}
+
+function commitSmart() {
+  if (!smart || !smart.preview || !smart.preview.length) return;
+  const polys = smart.preview;
+  const allFlat = polys.flat();
+  const sess = smart; smart = null;
+  // source 'edited' = AI-generated, human-confirmed
+  saveAnnotation(polyBBox(allFlat), polys, "edited");
+  logEvent({ image_id: image.id, type: "ai_mask", mode: "assisted",
+             clicks: sess.points.length, vertices: allFlat.length / 2 });
+}
+
+// ---------------- drawing ----------------
 function redraw(hoverPt) {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   if (imgEl.complete) ctx.drawImage(imgEl, 0, 0, canvas.width, canvas.height);
   for (const a of annotations) drawAnnotation(a, a.id === selectedId);
   if (draft) drawDraft(draft, hoverPt);
+  if (smart) drawSmart(smart);
   const t = effort.open ? ((performance.now() - effort.open) / 1000).toFixed(1) : "0.0";
-  document.getElementById("effort").textContent = `time: ${t}s · clicks: ${effort.clicks}`;
+  const et = document.getElementById("effort-time");
+  const ec = document.getElementById("effort-clicks");
+  if (et) et.textContent = t + "s";
+  if (ec) ec.textContent = effort.clicks;
+}
+
+// ---------------- toasts ----------------
+function toast(msg, kind) {
+  const el = document.createElement("div");
+  el.className = "toast" + (kind ? " " + kind : "");
+  el.textContent = msg;
+  document.getElementById("toasts").appendChild(el);
+  setTimeout(() => el.remove(), 3800);
 }
 
 function drawAnnotation(a, selected) {
   const color = classColors[a.class_id] || "#2563eb";
+  const proposed = a.status === "proposed";
   ctx.lineWidth = selected ? 3 : 2;
   ctx.strokeStyle = color;
-  ctx.fillStyle = color + "22";
+  ctx.fillStyle = color + (proposed ? "11" : "22");
+  if (proposed) ctx.setLineDash([6, 4]);
   if (a.segmentation && a.segmentation.length) {
     for (const poly of a.segmentation) {
       ctx.beginPath();
-      for (let i = 0; i < poly.length; i += 2) {
+      for (let i = 0; i < poly.length; i += 2)
         i === 0 ? ctx.moveTo(poly[i], poly[i+1]) : ctx.lineTo(poly[i], poly[i+1]);
-      }
       ctx.closePath(); ctx.fill(); ctx.stroke();
     }
   } else {
     const [x, y, w, h] = a.bbox;
     ctx.strokeRect(x, y, w, h); ctx.fillRect(x, y, w, h);
   }
+  ctx.setLineDash([]);
   const [bx, by] = a.bbox;
   const name = (classes.find(c => c.id === a.class_id) || {}).name || "?";
   ctx.fillStyle = color; ctx.font = "13px sans-serif";
-  ctx.fillText(name + (a.source === "proposal" ? " ?" : ""), bx + 2, by - 4);
+  const tag = proposed ? ` ?${a.confidence ? (a.confidence*100).toFixed(0)+"%" : ""}` : "";
+  ctx.fillText(name + tag, bx + 2, by - 4);
 }
 
 function drawDraft(d, hoverPt) {
   ctx.lineWidth = 2; ctx.strokeStyle = "#111"; ctx.setLineDash([5, 4]);
-  if (d.type === "box") {
+  if (d.type === "box")
     ctx.strokeRect(Math.min(d.x0,d.x1), Math.min(d.y0,d.y1),
                    Math.abs(d.x1-d.x0), Math.abs(d.y1-d.y0));
-  } else {
+  else {
     ctx.beginPath();
     d.pts.forEach((p, i) => i===0 ? ctx.moveTo(...p) : ctx.lineTo(...p));
     if (hoverPt) ctx.lineTo(...hoverPt);
@@ -207,9 +401,27 @@ function drawDraft(d, hoverPt) {
   ctx.setLineDash([]);
 }
 
+function drawSmart(s) {
+  if (s.preview) {
+    ctx.lineWidth = 2; ctx.strokeStyle = "#16a34a"; ctx.fillStyle = "#16a34a33";
+    for (const poly of s.preview) {
+      ctx.beginPath();
+      for (let i = 0; i < poly.length; i += 2)
+        i === 0 ? ctx.moveTo(poly[i], poly[i+1]) : ctx.lineTo(poly[i], poly[i+1]);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+  }
+  s.points.forEach((p, i) => {
+    ctx.fillStyle = s.labels[i] ? "#16a34a" : "#dc2626";
+    ctx.beginPath(); ctx.arc(p[0], p[1], 4, 0, 7); ctx.fill();
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 1; ctx.stroke();
+  });
+}
+
 // ---------------- persistence ----------------
-async function saveAnnotation(bbox, segmentation) {
-  const payload = { class_id: currentClassId, bbox, segmentation, source: "manual" };
+async function saveAnnotation(bbox, segmentation, source) {
+  const payload = { class_id: currentClassId, bbox, segmentation,
+                    source: source || "manual", status: "confirmed" };
   const res = await fetch(`${API}/api/images/${image.id}/annotations`,
     { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload) });
@@ -220,17 +432,31 @@ async function saveAnnotation(bbox, segmentation) {
   redraw(); renderAnnList(); refreshCount();
 }
 
+async function acceptProposal(a) {
+  await fetch(`${API}/api/annotations/${a.id}`, {
+    method: "PUT", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ class_id: a.class_id, bbox: a.bbox,
+      segmentation: a.segmentation, source: "proposal", status: "confirmed",
+      confidence: a.confidence }) });
+  a.status = "confirmed";
+  logEvent({ image_id: image.id, annotation_id: a.id, type: "accept", mode: "assisted" });
+  redraw(); renderAnnList(); refreshCount();
+}
+
+async function rejectProposal(a) {
+  await fetch(`${API}/api/annotations/${a.id}`, { method: "DELETE" });
+  annotations = annotations.filter(x => x.id !== a.id);
+  logEvent({ image_id: image.id, annotation_id: a.id, type: "reject", mode: "assisted" });
+  redraw(); renderAnnList(); refreshCount();
+}
+
 async function undoLast() {
   if (draft) { draft = null; redraw(); return; }
+  if (smart) { smart = null; redraw(); return; }
   if (!annotations.length) return;
-  const a = annotations[annotations.length - 1];
-  await deleteAnnotationById(a.id);
+  await deleteAnnotationById(annotations[annotations.length - 1].id);
 }
-
-async function deleteSelected() {
-  if (selectedId != null) await deleteAnnotationById(selectedId);
-}
-
+async function deleteSelected() { if (selectedId != null) await deleteAnnotationById(selectedId); }
 async function deleteAnnotationById(id) {
   await fetch(`${API}/api/annotations/${id}`, { method: "DELETE" });
   annotations = annotations.filter(a => a.id !== id);
@@ -248,20 +474,29 @@ function renderAnnList() {
     const name = (classes.find(c => c.id === a.class_id) || {}).name || "?";
     const sw = `<span class="swatch" style="background:${classColors[a.class_id]}"></span>`;
     const kind = a.segmentation && a.segmentation.length ? "mask" : "box";
-    li.innerHTML = `<span>${sw}${name} <span class="muted">${kind}</span></span>` +
-      `<span class="badge ${a.source}">${a.source}</span>`;
+    const left = document.createElement("span");
+    left.innerHTML = `${sw}${name} <span class="muted">${kind}</span>`;
+    li.appendChild(left);
+    if (a.status === "proposed") {
+      const box = document.createElement("span");
+      const ok = document.createElement("button"); ok.textContent = "✓"; ok.title = "accept";
+      ok.className = "mini"; ok.onclick = (e) => { e.stopPropagation(); acceptProposal(a); };
+      const no = document.createElement("button"); no.textContent = "✕"; no.title = "reject";
+      no.className = "mini"; no.onclick = (e) => { e.stopPropagation(); rejectProposal(a); };
+      box.appendChild(ok); box.appendChild(no); li.appendChild(box);
+    } else {
+      const badge = document.createElement("span");
+      badge.className = `badge ${a.source}`; badge.textContent = a.source;
+      li.appendChild(badge);
+    }
     li.classList.toggle("selected", a.id === selectedId);
-    li.onclick = () => {
-      selectedId = a.id;
-      document.getElementById("delete-sel").disabled = false;
-      redraw(); renderAnnList();
-    };
+    left.onclick = () => { selectedId = a.id;
+      document.getElementById("delete-sel").disabled = false; redraw(); renderAnnList(); };
     ul.appendChild(li);
   });
 }
 
 async function refreshCount() {
-  // keep the sidebar count in sync without a full reload
   const li = [...document.querySelectorAll("#image-list li")]
     .find(x => x.textContent.startsWith(`#${image.id}`));
   if (li) li.querySelector(".badge").textContent =
@@ -273,22 +508,18 @@ function logEvent(ev) {
   fetch(`${API}/api/events`, { method: "POST",
     headers: { "Content-Type": "application/json" }, body: JSON.stringify(ev) });
 }
-
 async function flushEffort() {
   if (!image || !effort.open) return;
-  const start = effort.open;
-  const end = performance.now();
   await fetch(`${API}/api/events`, { method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      image_id: image.id, type: "image_done", mode: effort.mode,
-      t_start: start / 1000, t_end: end / 1000, clicks: effort.clicks,
-    }) });
+    body: JSON.stringify({ image_id: image.id, type: "image_done", mode: effort.mode,
+      t_start: effort.open / 1000, t_end: performance.now() / 1000, clicks: effort.clicks }) });
 }
-window.addEventListener("beforeunload", () => { navigator.sendBeacon &&
-  flushEffort(); });
+window.addEventListener("beforeunload", () => { flushEffort(); });
 
-// animate the timer
-setInterval(() => { if (image) redraw(); }, 1000);
+function setHint(msg) {
+  document.getElementById("hint").textContent = msg ||
+    "Pick a class, then draw a box, click a polygon, or use AI mask / Pre-annotate.";
+}
 
 init();

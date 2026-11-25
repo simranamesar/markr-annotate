@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Markr — annotator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <a class="mark" href="/" title="Markr home">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="12" cy="12" r="7" stroke="#fff" stroke-width="1.6"/>
+        <path d="M12 1v5M12 18v5M1 12h5M18 12h5" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>
+        <circle cx="12" cy="12" r="1.8" fill="#fff"/>
+      </svg>
+      <span class="word">Markr</span>
+    </a>
+    <div class="status">
+      <span class="seg"><span id="model-dot" class="dot"></span><span id="assist-note">checking model…</span></span>
+      <span class="seg">mode&nbsp;
+        <select id="mode">
+          <option value="manual">Manual</option>
+          <option value="assisted">AI-assisted</option>
+        </select>
+      </span>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <!-- left: images -->
+    <aside class="panel left">
+      <div class="panel-pad">
+        <section>
+          <h2>Images</h2>
+          <label class="uploader">
+            Drop or choose images
+            <input type="file" id="upload" accept="image/*" multiple>
+          </label>
+          <ul id="image-list" class="filmstrip"></ul>
+        </section>
+      </div>
+    </aside>
+
+    <!-- center: tools + canvas -->
+    <main class="panel" style="display:flex;flex-direction:column;background:transparent;overflow:hidden">
+      <div class="toolbar">
+        <label class="seg" style="color:var(--ink-2)">class&nbsp;
+          <select id="class-select"></select>
+        </label>
+        <span class="sep"></span>
+        <span class="toolgroup">
+          <button data-tool="box" class="btn tool active">Box</button>
+          <button data-tool="polygon" class="btn tool">Polygon</button>
+          <button data-tool="smart" class="btn tool" title="AI click-to-mask">AI&nbsp;mask</button>
+        </span>
+        <button id="preannotate" class="btn btn-accent">Pre-annotate</button>
+        <span class="sep"></span>
+        <button id="undo" class="btn btn-ghost">Undo</button>
+        <button id="delete-sel" class="btn btn-ghost" disabled>Delete</button>
+        <span id="hint" class="hint">Pick a class, then draw a box, click a polygon, or use AI mask.</span>
+      </div>
+      <div class="stage" id="stage">
+        <canvas id="canvas"></canvas>
+      </div>
+    </main>
+
+    <!-- right: inspector -->
+    <aside class="panel right">
+      <div class="panel-pad">
+        <section>
+          <h2>Annotations</h2>
+          <ul id="ann-list" class="ann-list"></ul>
+        </section>
+
+        <section>
+          <h2>Effort · this image</h2>
+          <div class="readout">
+            <div class="metric"><span class="v num" id="effort-time">0.0s</span><span class="k">time</span></div>
+            <div class="metric"><span class="v num" id="effort-clicks">0</span><span class="k">clicks</span></div>
+          </div>
+          <div id="effort" style="display:none"></div>
+        </section>
+
+        <section>
+          <h2>Study mode</h2>
+          <div id="study-active" class="study-live" style="display:none">
+            <div id="study-progress" class="num muted"></div>
+            <div id="study-target" class="target"></div>
+            <div class="stack">
+              <button id="study-next" class="btn btn-primary">Next image</button>
+              <button id="study-stop" class="btn mini btn-ghost">Stop study</button>
+            </div>
+          </div>
+          <details id="study-setup">
+            <summary>Set up a study</summary>
+            <label class="field">Target class
+              <select id="study-class"></select>
+            </label>
+            <label class="field">Assignment
+              <select id="study-assignment">
+                <option value="alternate">Alternate manual / assisted</option>
+                <option value="first_half_manual">First half manual</option>
+              </select>
+            </label>
+            <label class="field">Participant
+              <input id="study-participant" type="text" value="p1">
+            </label>
+            <button id="study-build" class="btn">Start study on all images</button>
+            <p class="muted" style="margin-top:8px">The target class is shown and the
+              mode is locked per image, so anyone can label without knowing the
+              defect taxonomy.</p>
+          </details>
+        </section>
+
+        <section>
+          <h2>Export</h2>
+          <div class="stack">
+            <a href="/api/export/coco" download="annotations_coco.json"><button class="btn block">COCO JSON (boxes + masks)</button></a>
+            <a href="/api/export/yolo?segmentation=false" download><button class="btn block">YOLO — boxes</button></a>
+            <a href="/api/export/yolo?segmentation=true" download><button class="btn block">YOLO — masks</button></a>
+          </div>
+        </section>
+      </div>
+    </aside>
+  </div>
+</div>
+<div id="toasts"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

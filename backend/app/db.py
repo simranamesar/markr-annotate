@@ -68,6 +68,18 @@ def init_db() -> None:
             updated_at   REAL NOT NULL
         );
 
+        -- Study plan: a fixed, ordered list of images with a forced mode and a
+        -- pre-set target class, so a non-expert participant only localizes.
+        CREATE TABLE IF NOT EXISTS study_plan (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            order_index INTEGER NOT NULL,
+            image_id    INTEGER NOT NULL REFERENCES images(id) ON DELETE CASCADE,
+            class_id    INTEGER REFERENCES classes(id),
+            mode        TEXT NOT NULL,          -- manual | assisted
+            participant TEXT DEFAULT 'p1',
+            done        INTEGER NOT NULL DEFAULT 0
+        );
+
         -- One row per annotation action, for the effort study.
         CREATE TABLE IF NOT EXISTS events (
             id            INTEGER PRIMARY KEY AUTOINCREMENT,

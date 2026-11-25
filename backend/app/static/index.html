@@ -3,66 +3,80 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Markr — AI-Assisted Image Annotation</title>
+  <title>Markr — annotation you can measure</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <header>
-    <h1>Markr <span class="tagline">· mark it, measure it, export it</span></h1>
-    <div class="modes">
-      <label>Mode:
-        <select id="mode">
-          <option value="manual">Manual</option>
-          <option value="assisted">AI-assisted</option>
-        </select>
-      </label>
-      <span id="assist-note" class="muted">AI assist is added in phase 2</span>
-    </div>
-  </header>
+  <div class="landing">
+    <nav class="landing-nav">
+      <span class="mark">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="12" cy="12" r="7" stroke="#2a5bd7" stroke-width="1.6"/>
+          <path d="M12 1v5M12 18v5M1 12h5M18 12h5" stroke="#2a5bd7" stroke-width="1.6" stroke-linecap="round"/>
+          <circle cx="12" cy="12" r="1.8" fill="#2a5bd7"/>
+        </svg>
+        <span class="word">Markr</span>
+      </span>
+      <span class="links">
+        <a href="/app">Annotator</a>
+        <a class="btn btn-primary" href="/app">Open the annotator</a>
+      </span>
+    </nav>
 
-  <div id="layout">
-    <aside id="sidebar">
-      <section>
-        <h2>Images</h2>
-        <input type="file" id="upload" accept="image/*" multiple>
-        <ul id="image-list"></ul>
-      </section>
-    </aside>
-
-    <main id="stage">
-      <div id="toolbar">
-        <label>Class:
-          <select id="class-select"></select>
-        </label>
-        <button data-tool="box" class="tool active">Box</button>
-        <button data-tool="polygon" class="tool">Polygon</button>
-        <button id="undo">Undo</button>
-        <button id="delete-sel" disabled>Delete selected</button>
-        <span id="hint" class="muted">Pick a class, then drag a box or click polygon points (Enter/double-click to close).</span>
+    <!-- HERO — client is providing final hero art/copy; this is the placeholder frame. -->
+    <header class="hero">
+      <div>
+        <h1>Annotation you can measure.</h1>
+        <p class="lede">Markr labels images with boxes and masks, lets a vision
+          model take the first pass, and records every second and click — so the
+          time the assistance saves is a number you can show, not a claim.</p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="/app">Open the annotator</a>
+          <a class="btn btn-ghost" href="#how">See how it works</a>
+        </div>
+        <p class="hero-note">Runs locally on your own machine. No image leaves your computer.</p>
       </div>
-      <div id="canvas-wrap">
-        <canvas id="canvas"></canvas>
+      <div class="hero-art" aria-hidden="true">
+        <svg width="100%" height="100%" viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice">
+          <!-- corner fiducials -->
+          <g stroke="#7c8a96" stroke-width="1.4" fill="none">
+            <path d="M16 16h18M16 16v18"/><path d="M384 16h-18M384 16v18"/>
+            <path d="M16 284h18M16 284v-18"/><path d="M384 284h-18M384 284v-18"/>
+          </g>
+          <!-- confirmed box (blueprint blue, solid) -->
+          <rect x="60" y="70" width="120" height="96" fill="rgba(42,91,215,.08)" stroke="#2a5bd7" stroke-width="2"/>
+          <!-- proposed box (amber, dashed) -->
+          <rect x="214" y="104" width="118" height="128" fill="rgba(198,125,26,.07)" stroke="#c67d1a" stroke-width="2" stroke-dasharray="6 4"/>
+          <!-- mask polygon (green) -->
+          <polygon points="96,112 150,96 168,140 132,160 92,146" fill="rgba(27,138,95,.15)" stroke="#1b8a5f" stroke-width="2"/>
+          <!-- crosshair click -->
+          <g stroke="#1b8a5f" stroke-width="1.6"><path d="M124 128h12M130 122v12"/></g>
+          <circle cx="130" cy="128" r="2.4" fill="#1b8a5f"/>
+        </svg>
+        <span class="placeholder-tag">hero placeholder · your art here</span>
       </div>
-    </main>
+    </header>
 
-    <aside id="right">
-      <section>
-        <h2>Annotations</h2>
-        <ul id="ann-list"></ul>
-      </section>
-      <section>
-        <h2>Export</h2>
-        <a href="/api/export/coco" download="annotations_coco.json"><button>COCO JSON</button></a>
-        <a href="/api/export/yolo?segmentation=false" download><button>YOLO (boxes)</button></a>
-        <a href="/api/export/yolo?segmentation=true" download><button>YOLO (masks)</button></a>
-      </section>
-      <section>
-        <h2>Effort this image</h2>
-        <div id="effort" class="muted">time: 0.0s · clicks: 0</div>
-      </section>
-    </aside>
+    <section class="capabilities" id="how">
+      <div>
+        <h3>Manual and AI-assisted</h3>
+        <p>Draw boxes and polygons by hand, or let a detector propose them and
+          SAM turn a click into a mask. You accept, edit, or reject every one.</p>
+      </div>
+      <div>
+        <h3>Measured, not guessed</h3>
+        <p>Every annotation is timed and counted. Compare manual against assisted
+          on the same images, with mAP and IoU against ground truth.</p>
+      </div>
+      <div>
+        <h3>Local and portable</h3>
+        <p>One command to run. Export to COCO and YOLO, and load your own
+          fine-tuned weights as the tool learns your domain.</p>
+      </div>
+    </section>
   </div>
-
-  <script src="/static/app.js"></script>
 </body>
 </html>

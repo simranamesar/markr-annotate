@@ -4,83 +4,97 @@
 
 A local web app for labeling images with bounding boxes and polygon masks,
 **manually or with AI assistance**, that **logs its own effort** so it can
-measure how much the assistance saves. Built for a solo ML practitioner or
-student building a small detection/segmentation dataset without a labeling
-budget.
+measure how much the assistance saves. Built for a solo ML practitioner or small
+lab building a detection/segmentation dataset — evaluated in depth on industrial
+surface defects, with a COCO baseline for contrast.
 
 > Exam project for *AI Vision* (SRH Hochschule Heidelberg). The annotation UI,
-> data model, API, export and evaluation are written from scratch. Pretrained
-> models and open-source libraries are used as building blocks and cited; no
-> existing annotation tool is forked or wrapped, and no hosted model API is
-> used. All models run locally in our own code.
+> data model, API, export, study mode and evaluation are written from scratch.
+> Open-source libraries and pretrained models are used as building blocks and
+> cited; no existing annotation tool is forked or wrapped, and no hosted model
+> API is used — every model is downloaded and run locally in our own code.
 
-## Status
+## What it does
+- **Manual annotation** — draw boxes and polygons, edit, undo, delete.
+- **AI pre-annotation** — a detector proposes boxes you accept, edit or reject.
+- **SAM click-to-mask** — click an object, get a mask; the image embedding is
+  computed once and cached so each click only runs the light decoder.
+- **Effort logging** — time, clicks and review actions per image, per mode.
+- **Study mode** — a fixed image list with a shown target class and a locked
+  mode, so a non-expert can take part in the manual-vs-assisted timing.
+- **Export** — COCO JSON (boxes + masks) and YOLO (boxes or masks).
 
-| Phase | Scope | State |
-|---|---|---|
-| 1 | Manual annotation (box + polygon), upload, persistence, COCO/YOLO export, effort logging | **done** |
-| 2 | AI assist: detector pre-annotation + SAM click-to-mask (GPU model service) | next |
-| 3 | Evaluation harness (mAP, IoU, NoC) and improve-loop (fine-tune on corrections) | planned |
+## Architecture
+```
+Browser (landing /  +  annotator /app, vanilla JS + canvas)
+   │  HTTP / JSON
+api service (FastAPI)  ──  SQLite + images on disk  (./data volume)
+   │  HTTP
+model service (FastAPI + PyTorch, GPU/CPU)
+   ├─ /detect   image            → box proposals (torchvision Faster R-CNN)
+   ├─ /embed    image            → cache SAM image embedding
+   ├─ /segment  image_id+clicks  → mask polygon (SAM via Hugging Face)
+   └─ /health · /models
+```
+The two services are separate so the heavy GPU dependencies are isolated and the
+app stays usable in manual mode if the model service is down.
 
 ## Quick start
 
-### With Docker (one command)
+### Local (CPU), Docker
 ```bash
-docker compose up
+docker compose up --build        # → http://localhost:8000
 ```
-Then open http://localhost:8000
 
-### Without Docker
+### Datalab (GPU)
+Needs the NVIDIA Container Toolkit on the host.
 ```bash
-cd backend
-pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8000
+git clone <your-repo-url> && cd markr
+docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build
 ```
-Then open http://localhost:8000
+Model weights download on first use and are cached in `./weights` (a mounted
+volume), so later starts are fast. Configure via `.env` (see `.env.example`).
 
-## Usage
-1. Upload one or more images (left panel).
-2. Pick a class, choose **Box** or **Polygon**.
-   - Box: drag. Polygon: click points, then **Enter** or double-click to close.
-3. Select an annotation to delete it; **Undo** removes the last one.
-4. Export from the right panel: **COCO JSON** (boxes + masks), **YOLO** (boxes or masks).
-5. The **Mode** selector (Manual / AI-assisted) tags effort events so manual and
-   assisted work can be compared.
+### Without Docker (dev)
+```bash
+make dev-api        # api on :8000
+make dev-model      # model service on :9000 (install torch first; see model/requirements.txt)
+make test           # backend tests
+```
+
+## Data (industrial defects)
+```bash
+# 1. convert a NEU-DET mirror to Markr's COCO format
+python scripts/prepare_neu_det.py --src /path/to/NEU-DET --out data/neu_det_coco
+# 2. load it into a running Markr as ground truth
+python scripts/load_dataset.py --coco data/neu_det_coco/annotations.json \
+    --images data/neu_det_coco/images --source neu_det --split holdout
+```
+NEU-DET and Severstal are not bundled (licensing) — download them yourself and
+cite them. See `docs/experiment-log.md` for the data plan and rationale.
+
+## Evaluation
+See [`eval/README.md`](eval/README.md): detector mAP, SAM NoC/mIoU (simulated
+clicks), and the manual-vs-assisted effort report. All reproducible from scripts.
 
 ## Project layout
 ```
-backend/
-  app/
-    main.py      FastAPI app: UI + REST API + export endpoints
-    db.py        SQLite schema + 27-class COCO subset seed
-    models.py    request/response schemas
-    export.py    COCO JSON + YOLO txt writers (our own conversion)
-    assist.py    AI-assist interface (Detector/Segmenter) implemented in phase 2
-    static/      vanilla-JS canvas annotation UI
-  tests/         pytest API + export tests (COCO validated via pycocotools)
-docker-compose.yml
+backend/   api service: UI (landing + annotator), REST API, export, study, tests
+model/     model service: detector + SAM, Dockerfile (PyTorch base)
+scripts/   dataset prepare + load
+eval/      mAP, NoC/mIoU, effort report
+docs/      experiment log (what we tried, what worked, why)
+docker-compose.yml + docker-compose.gpu.yml
 ```
-
-## Data model (SQLite)
-- `images(id, filename, width, height, source, split)`
-- `classes(id, name, coco_id)` — 27-class COCO subset, extensible to all 80
-- `annotations(id, image_id, class_id, bbox, segmentation, source, confidence, status, round)`
-  — `source` is `manual | proposal | edited` (annotation provenance)
-- `events(id, image_id, annotation_id, type, mode, t_start, t_end, clicks, vertices)`
-  — one row per action, the basis of the effort study
-
-## Reproducing the evaluation
-Evaluation scripts land in `eval/` in phase 3 (simulated-click NoC@85/90 and
-mIoU for SAM; mAP@0.5 / mAP@0.5:0.95 for the detector via `pycocotools`; and
-manual-vs-assisted time/click analysis from the `events` table).
 
 ## Tests
 ```bash
-cd backend && pytest -q
+cd backend && pytest -q      # 7 tests; COCO export validated with pycocotools
 ```
 
 ## References
-Models, datasets and libraries will be cited here and in the report: SAM / SAM 2
-(segmentation assist), a torchvision detector (box proposals), COCO and
-Open Images (data), FastAPI, PyTorch, torchvision, Pillow, pycocotools.
-See the project's experiment log for what was tried and why.
+To cite in the report: SAM / SAM 2 (Kirillov et al. 2023; Ravi et al. 2024),
+torchvision Faster R-CNN (Ren et al. 2015), COCO (Lin et al. 2014), NEU-DET
+(Song & Yan), Severstal Steel Defect Detection (Kaggle 2019), and the libraries
+FastAPI, PyTorch, torchvision, Hugging Face Transformers, OpenCV, pycocotools.
+Full model/dataset licences and citations belong in the report's references.

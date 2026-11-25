@@ -16,8 +16,10 @@ from fastapi import FastAPI, UploadFile, File, HTTPException, Query
 from fastapi.responses import HTMLResponse, FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
+from pydantic import BaseModel
 
 from . import db
+from . import assist_client
 from .models import ClassIn, AnnotationIn, EventIn
 from .export import build_coco, build_yolo
 
@@ -202,6 +204,165 @@ def delete_annotation(ann_id: int):
     return {"deleted": ann_id}
 
 
+# ---------------- AI assist (proxies to the model service) ----------------
+def _image_row(image_id: int):
+    conn = db.get_conn()
+    row = conn.execute("SELECT * FROM images WHERE id=?", (image_id,)).fetchone()
+    conn.close()
+    if not row:
+        raise HTTPException(404, "no such image")
+    return row
+
+
+def _image_bytes(row):
+    path = IMAGES_DIR / row["filename"]
+    if not path.exists():
+        raise HTTPException(404, "image file missing")
+    return path.read_bytes()
+
+
+def _class_id_by_name(name: str):
+    conn = db.get_conn()
+    row = conn.execute("SELECT id FROM classes WHERE name=?", (name,)).fetchone()
+    conn.close()
+    return row["id"] if row else None
+
+
+@app.get("/api/model/health")
+def model_health():
+    try:
+        return {"available": True, **assist_client.health()}
+    except assist_client.ModelUnavailable as e:
+        return {"available": False, "reason": str(e)}
+
+
+@app.post("/api/images/{image_id}/detect")
+def detect_proposals(image_id: int, conf: float = 0.5):
+    """Run the detector and store its boxes as 'proposed' annotations.
+
+    Proposals the user hasn't confirmed get status='proposed' and source='proposal',
+    so provenance (manual vs AI vs edited) is tracked for the effort analysis.
+    """
+    row = _image_row(image_id)
+    try:
+        proposals = assist_client.detect(_image_bytes(row), row["filename"], conf)
+    except assist_client.ModelUnavailable as e:
+        raise HTTPException(503, f"model service unavailable: {e}")
+
+    conn = db.get_conn()
+    created, skipped = [], []
+    t = db.now()
+    for p in proposals:
+        cid = _class_id_by_name(p["label"])
+        if cid is None:
+            skipped.append(p["label"])
+            continue
+        cur = conn.execute(
+            "INSERT INTO annotations (image_id, class_id, bbox, segmentation,"
+            " source, confidence, status, round, created_at, updated_at)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (image_id, cid, json.dumps(p["bbox"]), None,
+             "proposal", p["score"], "proposed", 0, t, t),
+        )
+        row2 = conn.execute("SELECT * FROM annotations WHERE id=?",
+                            (cur.lastrowid,)).fetchone()
+        created.append(db.parse_json_fields(dict(row2), ["bbox", "segmentation"]))
+    conn.commit()
+    conn.close()
+    return {"created": created, "skipped_unknown_classes": sorted(set(skipped))}
+
+
+@app.post("/api/images/{image_id}/embed")
+def embed_image(image_id: int):
+    row = _image_row(image_id)
+    try:
+        return assist_client.embed(image_id, _image_bytes(row), row["filename"])
+    except assist_client.ModelUnavailable as e:
+        raise HTTPException(503, f"model service unavailable: {e}")
+
+
+class SegmentBody(BaseModel):
+    points: list[list[float]] | None = None
+    labels: list[int] | None = None
+    box: list[float] | None = None
+
+
+@app.post("/api/images/{image_id}/segment")
+def segment_image(image_id: int, body: SegmentBody):
+    """Return polygon(s) from SAM for the given clicks/box. Not saved until the
+    user confirms (the frontend then POSTs it as an annotation)."""
+    _image_row(image_id)
+    try:
+        polys = assist_client.segment(image_id, body.points, body.labels, body.box)
+    except assist_client.ModelUnavailable as e:
+        raise HTTPException(503, f"model service unavailable: {e}")
+    return {"polygons": polys}
+
+
+# ---------------- Study mode ----------------
+class StudyPlanIn(BaseModel):
+    image_ids: list[int]
+    class_id: int | None = None
+    assignment: str = "alternate"   # alternate | first_half_manual
+    participant: str = "p1"
+
+
+@app.post("/api/study/plan")
+def create_study_plan(p: StudyPlanIn):
+    """Build a counterbalanced manual/assisted plan over a fixed image list."""
+    conn = db.get_conn()
+    conn.execute("DELETE FROM study_plan WHERE participant=?", (p.participant,))
+    n = len(p.image_ids)
+    for i, img in enumerate(p.image_ids):
+        if p.assignment == "first_half_manual":
+            mode = "manual" if i < n / 2 else "assisted"
+        else:  # alternate, flipped for odd participants to counterbalance order
+            flip = sum(ord(c) for c in p.participant) % 2
+            mode = ("manual", "assisted")[(i + flip) % 2]
+        conn.execute(
+            "INSERT INTO study_plan (order_index, image_id, class_id, mode, participant)"
+            " VALUES (?,?,?,?,?)", (i, img, p.class_id, mode, p.participant))
+    conn.commit()
+    conn.close()
+    return get_study_plan(p.participant)
+
+
+@app.get("/api/study/plan")
+def get_study_plan(participant: str = "p1"):
+    conn = db.get_conn()
+    rows = conn.execute(
+        "SELECT * FROM study_plan WHERE participant=? ORDER BY order_index",
+        (participant,)).fetchall()
+    classes = {c["id"]: c["name"] for c in conn.execute("SELECT * FROM classes")}
+    conn.close()
+    items = []
+    for r in rows:
+        d = dict(r)
+        d["class_name"] = classes.get(r["class_id"])
+        items.append(d)
+    done = sum(1 for i in items if i["done"])
+    return {"participant": participant, "total": len(items), "done": done, "items": items}
+
+
+@app.post("/api/study/item/{order_index}/done")
+def mark_study_item(order_index: int, participant: str = "p1"):
+    conn = db.get_conn()
+    conn.execute("UPDATE study_plan SET done=1 WHERE order_index=? AND participant=?",
+                 (order_index, participant))
+    conn.commit()
+    conn.close()
+    return {"ok": True}
+
+
+@app.delete("/api/study/plan")
+def clear_study_plan(participant: str = "p1"):
+    conn = db.get_conn()
+    conn.execute("DELETE FROM study_plan WHERE participant=?", (participant,))
+    conn.commit()
+    conn.close()
+    return {"ok": True}
+
+
 # ---------------- Effort events ----------------
 @app.post("/api/events")
 def log_event(payload: EventIn):
@@ -270,8 +431,13 @@ def export_yolo(segmentation: bool = Query(False)):
 
 # ---------------- Frontend ----------------
 @app.get("/", response_class=HTMLResponse)
-def index():
+def landing():
     return (BASE / "static" / "index.html").read_text()
+
+
+@app.get("/app", response_class=HTMLResponse)
+def annotator():
+    return (BASE / "static" / "app.html").read_text()
 
 
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")

@@ -1,0 +1,9 @@
+.git
+data
+weights
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+*.md
+!README.md
+.env

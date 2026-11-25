@@ -1,0 +1,12 @@
+# Model-service deps. torch + torchvision are NOT pinned here because the Docker
+# image provides them from the official PyTorch base (with the right CUDA build).
+# For a bare-metal run, install torch/torchvision for your platform first, e.g.:
+#   pip install torch torchvision            (CUDA build on a GPU box)
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+transformers>=4.44
+opencv-python-headless>=4.9
+fastapi==0.115.5
+uvicorn[standard]==0.32.1
+python-multipart==0.0.12
+pillow>=10.0
+numpy>=1.26
