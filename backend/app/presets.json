@@ -1,0 +1,62 @@
+[
+  {
+    "id": "coco_detect",
+    "name": "Image Object Detection",
+    "description": "Draw boxes around everyday objects. A detector proposes them; you accept, edit or reject.",
+    "data_type": "Image",
+    "use_case": "Object Detection",
+    "task": "detect",
+    "detector": "coco",
+    "classes": ["person","bicycle","car","motorcycle","airplane","bus","train","truck","boat","bird","cat","dog","horse","sheep","cow","elephant","bear","zebra","giraffe","backpack","bottle","chair","couch","tv","laptop","book","clock"]
+  },
+  {
+    "id": "coco_segment",
+    "name": "Image Segmentation",
+    "description": "Click an object and SAM turns it into a mask. No training needed.",
+    "data_type": "Image",
+    "use_case": "Segmentation",
+    "task": "segment",
+    "detector": "coco",
+    "classes": ["person","bicycle","car","dog","cat","chair","couch","bottle","laptop","tv","book","backpack"]
+  },
+  {
+    "id": "coco_both",
+    "name": "Detect + Segment",
+    "description": "Detector proposes boxes, SAM turns clicks into masks — boxes and masks in one pass.",
+    "data_type": "Image",
+    "use_case": "Object Detection",
+    "task": "both",
+    "detector": "coco",
+    "classes": ["person","car","dog","cat","chair","bottle","laptop","tv","book","backpack"]
+  },
+  {
+    "id": "defect_detect",
+    "name": "Industrial Defect Detection",
+    "description": "Find steel surface defects with a model fine-tuned on your data.",
+    "data_type": "Image",
+    "use_case": "Object Detection",
+    "task": "detect",
+    "detector": "neu_det",
+    "classes": ["crazing","inclusion","patches","pitted_surface","rolled-in_scale","scratches"]
+  },
+  {
+    "id": "defect_segment",
+    "name": "Industrial Defect Segmentation",
+    "description": "Outline defect regions precisely with SAM click-to-mask.",
+    "data_type": "Image",
+    "use_case": "Segmentation",
+    "task": "segment",
+    "detector": "neu_det",
+    "classes": ["crazing","inclusion","patches","pitted_surface","rolled-in_scale","scratches"]
+  },
+  {
+    "id": "custom",
+    "name": "Custom Project",
+    "description": "All classes available, your choice of model. Define the task as you go.",
+    "data_type": "Image",
+    "use_case": "Custom",
+    "task": "both",
+    "detector": "coco",
+    "classes": []
+  }
+]

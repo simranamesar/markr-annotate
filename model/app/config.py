@@ -23,7 +23,15 @@ DETECTOR_WEIGHTS = os.getenv("MARKR_DETECTOR_WEIGHTS", "")  # optional .pth for 
 # swap for slim-sam / MobileSAM-style repos on low-VRAM hardware.
 SAM_MODEL = os.getenv("MARKR_SAM_MODEL", "facebook/sam-vit-base")
 
-# Where downloaded weights are cached (mount this as a volume to avoid re-downloads).
-WEIGHTS_DIR = os.getenv("MARKR_WEIGHTS_DIR", "/weights")
-os.environ.setdefault("HF_HOME", WEIGHTS_DIR)
-os.environ.setdefault("TORCH_HOME", WEIGHTS_DIR)
+# Where downloaded weights are cached. Only override the HF/torch cache when a
+# writable dir is explicitly given (Docker sets MARKR_WEIGHTS_DIR=/weights, a
+# mounted volume). On bare metal (Mac/datalab) leave it unset so HF/torch use
+# their default ~/.cache, which is writable — forcing /weights there fails with
+# a read-only-filesystem error.
+WEIGHTS_DIR = os.getenv("MARKR_WEIGHTS_DIR", "")
+if WEIGHTS_DIR:
+    os.environ.setdefault("HF_HOME", WEIGHTS_DIR)
+    os.environ.setdefault("TORCH_HOME", WEIGHTS_DIR)
+
+# Directory scanned for fine-tuned *.pth checkpoints (the model registry).
+REGISTRY_DIR = WEIGHTS_DIR or os.getenv("MARKR_REGISTRY_DIR", "weights")

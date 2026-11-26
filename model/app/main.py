@@ -31,14 +31,19 @@ def _read_image(raw: bytes) -> Image.Image:
 
 
 @app.post("/detect")
-async def detect(file: UploadFile = File(...), conf: float = Form(0.5)):
-    from .detector import DETECTOR
+async def detect(file: UploadFile = File(...), conf: float = Form(0.5),
+                 model: str = Form("coco")):
+    from .detector import get_detector
     img = _read_image(await file.read())
     try:
-        props = [p.__dict__ for p in DETECTOR.predict(img, conf=conf)]
+        det = get_detector(model)
+    except KeyError as e:
+        raise HTTPException(404, str(e))
+    try:
+        props = [p.__dict__ for p in det.predict(img, conf=conf)]
     except Exception as e:  # weights missing / OOM / etc. -> clear 503
         raise HTTPException(503, f"detector unavailable: {e}")
-    return {"proposals": props}
+    return {"proposals": props, "model": model}
 
 
 @app.post("/embed")
@@ -74,10 +79,10 @@ def segment(req: SegmentReq):
 
 @app.get("/models")
 def models():
-    """Expose the active model versions (for the app's version selector)."""
+    """List detector models the service can serve (for the app's model selector)."""
+    from .detector import available_models
     return {
-        "detector": {"name": config.DETECTOR_NAME,
-                     "weights": config.DETECTOR_WEIGHTS or "pretrained"},
-        "sam": {"name": config.SAM_MODEL},
+        "detectors": available_models(),
+        "sam": config.SAM_MODEL,
         "device": config.DEVICE,
     }

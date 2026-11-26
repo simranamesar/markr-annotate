@@ -1,13 +1,14 @@
-"""Box-proposal detector behind a swappable interface.
+"""Box-proposal detectors behind a swappable registry.
 
-Default: torchvision Faster R-CNN (COCO-pretrained) — clearly allowed under the
-course rule (a library + pretrained weights, run in our own code). A fine-tuned
-checkpoint can be loaded by setting MARKR_DETECTOR_WEIGHTS, which is how the
-improve-loop feeds corrected labels back into the app.
+"coco": torchvision Faster R-CNN (COCO-pretrained). Any `<name>.pth` in the
+registry dir (or MARKR_DETECTOR_WEIGHTS as "finetuned") is a fine-tuned model
+saved by scripts/train_detector.py as {"model":..., "class_names":[...]}. The
+app's model selector / use-case presets pick one by name at request time.
 """
 from __future__ import annotations
 import threading
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass
+from pathlib import Path
 
 import torch
 
@@ -23,9 +24,10 @@ class Proposal:
 
 
 class TorchvisionDetector:
-    """Lazy-loaded so the service boots before weights are present."""
+    """One Faster R-CNN (pretrained COCO, or a fine-tuned checkpoint). Lazy-loaded."""
 
-    def __init__(self):
+    def __init__(self, weights_path: str | None = None):
+        self.weights_path = weights_path
         self._model = None
         self._lock = threading.Lock()
         self._names = COCO_INSTANCE_CATEGORY_NAMES
@@ -38,22 +40,23 @@ class TorchvisionDetector:
                 return
             from torchvision.models.detection import (
                 fasterrcnn_resnet50_fpn, FasterRCNN_ResNet50_FPN_Weights)
-            weights = FasterRCNN_ResNet50_FPN_Weights.DEFAULT
-            model = fasterrcnn_resnet50_fpn(weights=weights)
-            # Optional fine-tuned checkpoint (improve-loop output).
-            if config.DETECTOR_WEIGHTS:
-                state = torch.load(config.DETECTOR_WEIGHTS, map_location="cpu")
-                state = state.get("model", state)
-                model.load_state_dict(state)
-                # a fine-tuned head may have custom classes; names come from the ckpt
-                self._names = state.get("class_names", self._names) \
-                    if isinstance(state, dict) else self._names
+            from torchvision.models.detection.faster_rcnn import FastRCNNPredictor
+            if self.weights_path:
+                ckpt = torch.load(self.weights_path, map_location="cpu")
+                names = ckpt.get("class_names") or []
+                model = fasterrcnn_resnet50_fpn(weights=None, weights_backbone=None)
+                in_feat = model.roi_heads.box_predictor.cls_score.in_features
+                model.roi_heads.box_predictor = FastRCNNPredictor(in_feat, len(names) + 1)
+                model.load_state_dict(ckpt["model"])
+                self._names = ["__background__"] + list(names)
+            else:
+                model = fasterrcnn_resnet50_fpn(weights=FasterRCNN_ResNet50_FPN_Weights.DEFAULT)
+                self._names = COCO_INSTANCE_CATEGORY_NAMES
             model.eval().to(config.DEVICE)
             self._model = model
 
     @torch.inference_mode()
     def predict(self, image, conf: float = 0.5) -> list[Proposal]:
-        """image: a PIL.Image (RGB). Returns proposals above `conf`."""
         self._ensure()
         import torchvision.transforms.functional as F
         t = F.to_tensor(image).to(config.DEVICE)
@@ -63,10 +66,41 @@ class TorchvisionDetector:
             s = float(score)
             if s < conf:
                 continue
+            idx = int(label)
+            name = self._names[idx] if idx < len(self._names) else str(idx)
+            if name in ("__background__", "N/A"):
+                continue
             x1, y1, x2, y2 = [float(v) for v in box]
-            name = self._names[int(label)] if int(label) < len(self._names) else str(int(label))
             props.append(Proposal(name, round(s, 4), [x1, y1, x2 - x1, y2 - y1]))
         return props
 
 
-DETECTOR = TorchvisionDetector()
+# ---- registry ----
+_REGISTRY: dict[str, TorchvisionDetector] = {}
+_REG_LOCK = threading.Lock()
+
+
+def available_models() -> list[str]:
+    names = ["coco"]
+    d = Path(config.REGISTRY_DIR)
+    if d.is_dir():
+        names += [p.stem for p in sorted(d.glob("*.pth"))]
+    if config.DETECTOR_WEIGHTS:
+        names.append("finetuned")
+    return list(dict.fromkeys(names))
+
+
+def get_detector(name: str = "coco") -> TorchvisionDetector:
+    with _REG_LOCK:
+        if name not in _REGISTRY:
+            if name == "coco":
+                wp = None
+            elif name == "finetuned" and config.DETECTOR_WEIGHTS:
+                wp = config.DETECTOR_WEIGHTS
+            else:
+                cand = Path(config.REGISTRY_DIR) / f"{name}.pth"
+                if not cand.exists():
+                    raise KeyError(f"unknown model '{name}'")
+                wp = str(cand)
+            _REGISTRY[name] = TorchvisionDetector(wp)
+        return _REGISTRY[name]

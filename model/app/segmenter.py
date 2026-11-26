@@ -1,10 +1,10 @@
 """Interactive click-to-mask with the Segment Anything Model (SAM).
 
-SAM is loaded from Hugging Face and run in our own code (allowed under the rule).
-The heavy image encoder runs once per image and the embedding is cached; each
-click then only runs the light mask decoder, which keeps the UI responsive.
-Masks are converted to polygons (our own code) so they drop straight into the
-same annotation format as manual polygons.
+SAM runs locally in our own code (Hugging Face weights). The heavy image
+encoder runs once per image and the embedding is cached; each click then only
+runs the light mask decoder (the documented `image_embeddings=` injection),
+which keeps the interaction responsive. Masks are converted to polygons (our
+own code) so they match the manual-polygon format.
 """
 from __future__ import annotations
 import threading
@@ -14,7 +14,7 @@ import numpy as np
 
 from . import config
 
-_CACHE_MAX = 32  # most-recently-embedded images kept in memory
+_CACHE_MAX = 16  # most-recently-embedded images kept in memory
 
 
 class SamSegmenter:
@@ -22,7 +22,7 @@ class SamSegmenter:
         self._model = None
         self._processor = None
         self._lock = threading.Lock()
-        self._emb: "OrderedDict[int, tuple]" = OrderedDict()  # image_id -> (embedding, size)
+        self._cache: "OrderedDict[int, tuple]" = OrderedDict()  # image_id -> (embedding, PIL image)
 
     def _ensure(self):
         if self._model is not None:
@@ -32,64 +32,56 @@ class SamSegmenter:
                 return
             import torch
             from transformers import SamModel, SamProcessor
+            self._torch = torch
             self._processor = SamProcessor.from_pretrained(config.SAM_MODEL)
             self._model = SamModel.from_pretrained(config.SAM_MODEL).to(config.DEVICE).eval()
-            self._torch = torch
 
     def embed(self, image_id: int, image) -> dict:
-        """Compute and cache the image embedding. image: PIL.Image RGB."""
+        """Compute and cache the image embedding. image: PIL.Image (RGB)."""
         self._ensure()
         torch = self._torch
         inputs = self._processor(image, return_tensors="pt").to(config.DEVICE)
         with torch.inference_mode():
             emb = self._model.get_image_embeddings(inputs["pixel_values"])
-        # stash the original size + the processor's reshaped size for decoding
-        self._emb[image_id] = (
-            emb,
-            inputs["original_sizes"],
-            inputs["reshaped_input_sizes"],
-        )
-        self._emb.move_to_end(image_id)
-        while len(self._emb) > _CACHE_MAX:
-            self._emb.popitem(last=False)
+        self._cache[image_id] = (emb, image)
+        self._cache.move_to_end(image_id)
+        while len(self._cache) > _CACHE_MAX:
+            self._cache.popitem(last=False)
         return {"embedded": image_id, "w": image.size[0], "h": image.size[1]}
 
     def is_embedded(self, image_id: int) -> bool:
-        return image_id in self._emb
+        return image_id in self._cache
 
     def segment(self, image_id: int, points=None, labels=None, box=None) -> list[list[float]]:
-        """Return polygon(s) [[x1,y1,x2,y2,...], ...] for the best mask.
+        """Return polygon(s) for the best mask from the given prompt.
 
-        points: [[x,y], ...] in pixels; labels: 1 (foreground) / 0 (background);
-        box: [x, y, w, h] in pixels (optional).
+        points: [[x,y], ...] pixels; labels: 1 foreground / 0 background;
+        box: [x, y, w, h] pixels.
         """
-        if image_id not in self._emb:
+        if image_id not in self._cache:
             raise KeyError("image not embedded; call /embed first")
         torch = self._torch
-        emb, orig_sizes, reshaped_sizes = self._emb[image_id]
+        emb, image = self._cache[image_id]
 
         proc_kwargs = {"return_tensors": "pt"}
         if points:
-            proc_kwargs["input_points"] = [[list(map(float, p)) for p in points]]
+            proc_kwargs["input_points"] = [[[float(p[0]), float(p[1])] for p in points]]
             proc_kwargs["input_labels"] = [[int(l) for l in (labels or [1] * len(points))]]
         if box:
             x, y, w, h = box
             proc_kwargs["input_boxes"] = [[[float(x), float(y), float(x + w), float(y + h)]]]
 
-        # Re-run the processor only to format the prompts; reuse cached embedding.
-        dummy = np.zeros((int(orig_sizes[0][0]), int(orig_sizes[0][1]), 3), dtype=np.uint8)
-        inputs = self._processor(dummy, **proc_kwargs).to(config.DEVICE)
+        inputs = self._processor(image, **proc_kwargs).to(config.DEVICE)
+        # post_process needs these; the model forward does not accept them.
+        orig_sizes = inputs.pop("original_sizes")
+        reshaped_sizes = inputs.pop("reshaped_input_sizes")
+        inputs.pop("pixel_values", None)
 
         with torch.inference_mode():
-            outputs = self._model(
-                image_embeddings=emb,
-                input_points=inputs.get("input_points"),
-                input_labels=inputs.get("input_labels"),
-                input_boxes=inputs.get("input_boxes"),
-                multimask_output=True,
-            )
+            outputs = self._model(**inputs, image_embeddings=emb, multimask_output=True)
+
         masks = self._processor.image_processor.post_process_masks(
-            outputs.pred_masks.cpu(), orig_sizes, reshaped_sizes
+            outputs.pred_masks.cpu(), orig_sizes.cpu(), reshaped_sizes.cpu()
         )[0][0]  # (num_masks, H, W) bool
         scores = outputs.iou_scores.cpu().numpy().reshape(-1)
         best = int(scores.argmax())

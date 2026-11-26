@@ -23,12 +23,21 @@ def health() -> dict:
         raise ModelUnavailable(str(e))
 
 
-def detect(image_bytes: bytes, filename: str, conf: float) -> list[dict]:
+def models() -> dict:
+    try:
+        r = httpx.get(f"{MODEL_URL}/models", timeout=5)
+        r.raise_for_status()
+        return r.json()
+    except Exception as e:
+        raise ModelUnavailable(str(e))
+
+
+def detect(image_bytes: bytes, filename: str, conf: float, model: str = "coco") -> list[dict]:
     try:
         r = httpx.post(
             f"{MODEL_URL}/detect",
             files={"file": (filename, image_bytes)},
-            data={"conf": str(conf)},
+            data={"conf": str(conf), "model": model},
             timeout=TIMEOUT,
         )
         r.raise_for_status()

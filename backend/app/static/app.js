@@ -16,21 +16,21 @@ let modelOK = false;
 let embedState = { imageId: null, pending: false };   // SAM embedding per image
 let smart = null;                                       // active click-to-mask session
 let effort = { open: null, clicks: 0, mode: "manual" };
+let currentModel = "coco";                              // active detector (model selector)
+let currentPreset = null;                               // use-case preset, if any
 
 const palette = ["#2563eb","#dc2626","#16a34a","#d97706","#7c3aed","#0891b2",
   "#db2777","#65a30d","#ea580c","#4f46e5","#0d9488","#be123c"];
 
 async function init() {
-  classes = await (await fetch(`${API}/api/classes`)).json();
+  classes = await (await fetch(`api/classes`)).json();
+  classes.forEach((c, i) => { classColors[c.id] = palette[i % palette.length]; });
   const sel = document.getElementById("class-select");
-  classes.forEach((c, i) => {
-    classColors[c.id] = palette[i % palette.length];
-    const o = document.createElement("option");
-    o.value = c.id; o.textContent = c.name;
-    sel.appendChild(o);
-  });
-  currentClassId = classes.length ? classes[0].id : null;
   sel.onchange = () => (currentClassId = parseInt(sel.value));
+  buildClassSelect();                 // fills options (filtered by preset if any)
+
+  document.getElementById("model-select").onchange =
+    e => { currentModel = e.target.value; };
 
   document.querySelectorAll(".tool").forEach(b => {
     b.onclick = () => selectTool(b.dataset.tool);
@@ -40,6 +40,7 @@ async function init() {
   document.getElementById("preannotate").onclick = preAnnotate;
   document.getElementById("mode").onchange = e => { effort.mode = e.target.value; };
   document.getElementById("upload").onchange = handleUpload;
+  document.getElementById("empty-upload").onclick = () => document.getElementById("upload").click();
 
   canvas.addEventListener("mousedown", onDown);
   canvas.addEventListener("mousemove", onMove);
@@ -56,29 +57,81 @@ async function init() {
   document.getElementById("study-next").onclick = studyNext;
   document.getElementById("study-stop").onclick = stopStudy;
 
+  await applyPreset();                // reads ?preset= and configures the project
   await checkModel();
+  await loadModels();
   await loadImages();
   await loadStudy();
   setInterval(() => { if (image) redraw(); }, 1000);  // live timer
+}
+
+// ---------------- use-case presets + model selector ----------------
+function buildClassSelect() {
+  const sel = document.getElementById("class-select");
+  const allow = currentPreset && currentPreset.classes && currentPreset.classes.length
+    ? new Set(currentPreset.classes) : null;
+  const list = allow ? classes.filter(c => allow.has(c.name)) : classes;
+  sel.innerHTML = "";
+  list.forEach(c => {
+    const o = document.createElement("option");
+    o.value = c.id; o.textContent = c.name;
+    sel.appendChild(o);
+  });
+  currentClassId = list.length ? list[0].id : null;
+}
+
+async function applyPreset() {
+  const id = new URLSearchParams(location.search).get("preset");
+  if (!id) return;
+  try {
+    const presets = await (await fetch("api/presets")).json();
+    const p = presets.find(x => x.id === id);
+    if (!p) return;
+    currentPreset = p;
+    currentModel = p.detector || "coco";
+    buildClassSelect();
+    // default tool from the task
+    selectTool(p.task === "segment" ? "smart" : "box");
+    const seg = document.getElementById("preset-seg");
+    const nm = document.getElementById("preset-name");
+    if (seg && nm) { nm.textContent = p.name; seg.style.display = ""; }
+    setHint(`${p.name}: ${p.description}`);
+  } catch { /* presets unavailable → plain annotator */ }
+}
+
+async function loadModels() {
+  try {
+    const data = await (await fetch("api/models")).json();
+    const sel = document.getElementById("model-select");
+    const dets = data.detectors && data.detectors.length ? data.detectors : ["coco"];
+    sel.innerHTML = "";
+    dets.forEach(n => {
+      const o = document.createElement("option");
+      o.value = n; o.textContent = n;
+      sel.appendChild(o);
+    });
+    if (dets.includes(currentModel)) sel.value = currentModel;
+    else { currentModel = sel.value; }
+  } catch { /* keep default coco */ }
 }
 
 // ---------------- study mode ----------------
 let study = null;   // {participant, total, done, items, cursor}
 
 async function loadStudy(participant = "p1") {
-  const plan = await (await fetch(`${API}/api/study/plan?participant=${participant}`)).json();
+  const plan = await (await fetch(`api/study/plan?participant=${participant}`)).json();
   if (plan.total > 0) { study = plan; study.cursor = plan.items.findIndex(i => !i.done);
     if (study.cursor < 0) study.cursor = plan.total - 1; enterStudy(); }
   renderStudy();
 }
 async function buildStudy() {
-  const imgs = await (await fetch(`${API}/api/images`)).json();
+  const imgs = await (await fetch(`api/images`)).json();
   if (!imgs.length) { toast("Upload images first.", "err"); return; }
   const body = { image_ids: imgs.map(i => i.id),
     class_id: parseInt(document.getElementById("study-class").value),
     assignment: document.getElementById("study-assignment").value,
     participant: document.getElementById("study-participant").value || "p1" };
-  study = await (await fetch(`${API}/api/study/plan`, { method: "POST",
+  study = await (await fetch(`api/study/plan`, { method: "POST",
     headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
   study.cursor = 0; enterStudy(); renderStudy(); gotoStudyImage();
 }
@@ -95,7 +148,7 @@ function stopStudy() {
 async function studyNext() {
   if (!study) return;
   await flushEffort();
-  await fetch(`${API}/api/study/item/${study.items[study.cursor].order_index}/done`,
+  await fetch(`api/study/item/${study.items[study.cursor].order_index}/done`,
     { method: "POST" });
   study.items[study.cursor].done = 1;
   if (study.cursor < study.total - 1) { study.cursor++; gotoStudyImage(); }
@@ -104,7 +157,7 @@ async function studyNext() {
 }
 async function gotoStudyImage() {
   const item = study.items[study.cursor];
-  const imgs = await (await fetch(`${API}/api/images`)).json();
+  const imgs = await (await fetch(`api/images`)).json();
   const im = imgs.find(i => i.id === item.image_id);
   if (im) { await openImage(im); applyStudyItem(item); }
 }
@@ -136,7 +189,7 @@ function selectTool(t) {
 
 async function checkModel() {
   try {
-    const h = await (await fetch(`${API}/api/model/health`)).json();
+    const h = await (await fetch(`api/model/health`)).json();
     modelOK = !!h.available;
     const note = document.getElementById("assist-note");
     const dot = document.getElementById("model-dot");
@@ -155,27 +208,31 @@ async function checkModel() {
 async function handleUpload(e) {
   for (const file of e.target.files) {
     const fd = new FormData(); fd.append("file", file);
-    await fetch(`${API}/api/images`, { method: "POST", body: fd });
+    await fetch(`api/images`, { method: "POST", body: fd });
   }
   e.target.value = "";
   await loadImages();
 }
 
 async function loadImages() {
-  const imgs = await (await fetch(`${API}/api/images`)).json();
+  const imgs = await (await fetch(`api/images`)).json();
   const ul = document.getElementById("image-list");
   ul.innerHTML = "";
   imgs.forEach(im => {
     const li = document.createElement("li");
     li.textContent = `#${im.id}`;
     const b = document.createElement("span");
-    b.className = "badge"; b.textContent = im.n_annotations;
+    b.className = "count"; b.textContent = im.n_annotations;
     li.appendChild(b);
     li.onclick = () => openImage(im);
     if (image && im.id === image.id) li.classList.add("active");
     ul.appendChild(li);
   });
   if (!image && imgs.length) openImage(imgs[0]);
+  if (!imgs.length) {
+    document.getElementById("stage-empty").style.display = "";
+    canvas.style.display = "none";
+  }
 }
 
 async function openImage(im) {
@@ -189,10 +246,12 @@ async function openImage(im) {
   imgEl = new Image();
   imgEl.onload = async () => {
     canvas.width = im.width; canvas.height = im.height;
-    annotations = await (await fetch(`${API}/api/images/${im.id}/annotations`)).json();
+    document.getElementById("stage-empty").style.display = "none";
+    canvas.style.display = "";
+    annotations = await (await fetch(`api/images/${im.id}/annotations`)).json();
     redraw(); renderAnnList(); updateActiveImage();
   };
-  imgEl.src = `${API}/api/images/${im.id}/file`;
+  imgEl.src = `api/images/${im.id}/file`;
 }
 
 function updateActiveImage() {
@@ -267,7 +326,8 @@ async function preAnnotate() {
   const t0 = performance.now();
   try {
     const conf = 0.5;
-    const res = await fetch(`${API}/api/images/${image.id}/detect?conf=${conf}`,
+    const res = await fetch(
+      `api/images/${image.id}/detect?conf=${conf}&model=${encodeURIComponent(currentModel)}`,
       { method: "POST" });
     if (!res.ok) throw new Error(await res.text());
     const data = await res.json();
@@ -275,7 +335,7 @@ async function preAnnotate() {
                t_start: t0 / 1000, t_end: performance.now() / 1000,
                meta: { created: data.created.length,
                        skipped: data.skipped_unknown_classes } });
-    annotations = await (await fetch(`${API}/api/images/${image.id}/annotations`)).json();
+    annotations = await (await fetch(`api/images/${image.id}/annotations`)).json();
     redraw(); renderAnnList(); refreshCount();
   } catch (err) {
     toast("Pre-annotation failed: " + err.message, "err");
@@ -291,7 +351,7 @@ async function ensureEmbedded() {
   embedState.pending = true;
   setHint("Preparing image for AI segmentation…");
   try {
-    const r = await fetch(`${API}/api/images/${image.id}/embed`, { method: "POST" });
+    const r = await fetch(`api/images/${image.id}/embed`, { method: "POST" });
     if (!r.ok) throw new Error(await r.text());
     embedState.imageId = image.id;
     return true;
@@ -313,7 +373,7 @@ async function onSmartClick(x, y, e) {
   if (!(await ensureEmbedded())) return;
   setHint("Segmenting…");
   try {
-    const r = await fetch(`${API}/api/images/${image.id}/segment`, {
+    const r = await fetch(`api/images/${image.id}/segment`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ points: smart.points, labels: smart.labels }) });
     if (!r.ok) throw new Error(await r.text());
@@ -422,7 +482,7 @@ function drawSmart(s) {
 async function saveAnnotation(bbox, segmentation, source) {
   const payload = { class_id: currentClassId, bbox, segmentation,
                     source: source || "manual", status: "confirmed" };
-  const res = await fetch(`${API}/api/images/${image.id}/annotations`,
+  const res = await fetch(`api/images/${image.id}/annotations`,
     { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload) });
   const ann = await res.json();
@@ -433,7 +493,7 @@ async function saveAnnotation(bbox, segmentation, source) {
 }
 
 async function acceptProposal(a) {
-  await fetch(`${API}/api/annotations/${a.id}`, {
+  await fetch(`api/annotations/${a.id}`, {
     method: "PUT", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ class_id: a.class_id, bbox: a.bbox,
       segmentation: a.segmentation, source: "proposal", status: "confirmed",
@@ -444,7 +504,7 @@ async function acceptProposal(a) {
 }
 
 async function rejectProposal(a) {
-  await fetch(`${API}/api/annotations/${a.id}`, { method: "DELETE" });
+  await fetch(`api/annotations/${a.id}`, { method: "DELETE" });
   annotations = annotations.filter(x => x.id !== a.id);
   logEvent({ image_id: image.id, annotation_id: a.id, type: "reject", mode: "assisted" });
   redraw(); renderAnnList(); refreshCount();
@@ -458,7 +518,7 @@ async function undoLast() {
 }
 async function deleteSelected() { if (selectedId != null) await deleteAnnotationById(selectedId); }
 async function deleteAnnotationById(id) {
-  await fetch(`${API}/api/annotations/${id}`, { method: "DELETE" });
+  await fetch(`api/annotations/${id}`, { method: "DELETE" });
   annotations = annotations.filter(a => a.id !== id);
   if (selectedId === id) selectedId = null;
   logEvent({ image_id: image.id, annotation_id: id, type: "delete", mode: effort.mode });
@@ -469,6 +529,12 @@ async function deleteAnnotationById(id) {
 function renderAnnList() {
   const ul = document.getElementById("ann-list");
   ul.innerHTML = "";
+  if (!annotations.length) {
+    const li = document.createElement("li");
+    li.className = "ann-empty";
+    li.textContent = "No annotations yet.";
+    ul.appendChild(li);
+  }
   annotations.forEach(a => {
     const li = document.createElement("li");
     const name = (classes.find(c => c.id === a.class_id) || {}).name || "?";
@@ -480,13 +546,13 @@ function renderAnnList() {
     if (a.status === "proposed") {
       const box = document.createElement("span");
       const ok = document.createElement("button"); ok.textContent = "✓"; ok.title = "accept";
-      ok.className = "mini"; ok.onclick = (e) => { e.stopPropagation(); acceptProposal(a); };
+      ok.className = "btn mini"; ok.onclick = (e) => { e.stopPropagation(); acceptProposal(a); };
       const no = document.createElement("button"); no.textContent = "✕"; no.title = "reject";
-      no.className = "mini"; no.onclick = (e) => { e.stopPropagation(); rejectProposal(a); };
+      no.className = "btn mini"; no.onclick = (e) => { e.stopPropagation(); rejectProposal(a); };
       box.appendChild(ok); box.appendChild(no); li.appendChild(box);
     } else {
       const badge = document.createElement("span");
-      badge.className = `badge ${a.source}`; badge.textContent = a.source;
+      badge.className = `state ${a.source}`; badge.textContent = a.source;
       li.appendChild(badge);
     }
     li.classList.toggle("selected", a.id === selectedId);
@@ -499,18 +565,18 @@ function renderAnnList() {
 async function refreshCount() {
   const li = [...document.querySelectorAll("#image-list li")]
     .find(x => x.textContent.startsWith(`#${image.id}`));
-  if (li) li.querySelector(".badge").textContent =
+  if (li) li.querySelector(".count").textContent =
     annotations.filter(a => a.status !== "rejected").length;
 }
 
 // ---------------- effort logging ----------------
 function logEvent(ev) {
-  fetch(`${API}/api/events`, { method: "POST",
+  fetch(`api/events`, { method: "POST",
     headers: { "Content-Type": "application/json" }, body: JSON.stringify(ev) });
 }
 async function flushEffort() {
   if (!image || !effort.open) return;
-  await fetch(`${API}/api/events`, { method: "POST",
+  await fetch(`api/events`, { method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ image_id: image.id, type: "image_done", mode: effort.mode,
       t_start: effort.open / 1000, t_end: performance.now() / 1000, clicks: effort.clicks }) });

@@ -3,11 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <base href="./">
   <title>Markr — annotation you can measure</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="static/style.css">
 </head>
 <body>
   <div class="landing">
@@ -21,8 +22,8 @@
         <span class="word">Markr</span>
       </span>
       <span class="links">
-        <a href="/app">Annotator</a>
-        <a class="btn btn-primary" href="/app">Open the annotator</a>
+        <a href="app">Annotator</a>
+        <a class="btn btn-primary" href="app">Open the annotator</a>
       </span>
     </nav>
 
@@ -34,7 +35,7 @@
           model take the first pass, and records every second and click — so the
           time the assistance saves is a number you can show, not a claim.</p>
         <div class="cta-row">
-          <a class="btn btn-primary" href="/app">Open the annotator</a>
+          <a class="btn btn-primary" href="app">Open the annotator</a>
           <a class="btn btn-ghost" href="#how">See how it works</a>
         </div>
         <p class="hero-note">Runs locally on your own machine. No image leaves your computer.</p>
@@ -60,6 +61,14 @@
       </div>
     </header>
 
+    <section class="gallery-wrap" id="start">
+      <div class="gallery-head">
+        <h2 class="gallery-title">Start a project</h2>
+        <div class="chips" id="use-case-chips"></div>
+      </div>
+      <div class="gallery" id="gallery-grid"></div>
+    </section>
+
     <section class="capabilities" id="how">
       <div>
         <h3>Manual and AI-assisted</h3>
@@ -78,5 +87,48 @@
       </div>
     </section>
   </div>
+
+  <script>
+    // "Start a project" gallery — renders use-case templates from the API.
+    const thumb = (task) => {
+      const box = '<rect x="18" y="20" width="40" height="30" rx="2" fill="rgba(42,91,215,.1)" stroke="#2a5bd7" stroke-width="2"/>';
+      const box2 = '<rect x="66" y="34" width="34" height="30" rx="2" fill="none" stroke="#c67d1a" stroke-width="2" stroke-dasharray="5 3"/>';
+      const mask = '<polygon points="30,30 58,22 70,52 44,64 26,50" fill="rgba(27,138,95,.18)" stroke="#1b8a5f" stroke-width="2"/>';
+      const inner = task === "segment" ? mask : task === "both" ? box + mask : box + box2;
+      return '<svg class="tpl-svg" viewBox="0 0 118 80" preserveAspectRatio="xMidYMid meet">' +
+        '<g stroke="#9aa7b2" stroke-width="1.2" fill="none"><path d="M6 6h10M6 6v10"/><path d="M112 74h-10M112 74v-10"/></g>' +
+        inner + '</svg>';
+    };
+    let PRESETS = [], activeFilter = "All";
+    function renderChips() {
+      const cases = ["All", ...new Set(PRESETS.map(p => p.use_case))];
+      const el = document.getElementById("use-case-chips");
+      el.innerHTML = "";
+      cases.forEach(c => {
+        const b = document.createElement("button");
+        b.className = "chip" + (c === activeFilter ? " on" : "");
+        b.textContent = c;
+        b.onclick = () => { activeFilter = c; renderChips(); renderCards(); };
+        el.appendChild(b);
+      });
+    }
+    function renderCards() {
+      const grid = document.getElementById("gallery-grid");
+      grid.innerHTML = "";
+      PRESETS.filter(p => activeFilter === "All" || p.use_case === activeFilter).forEach(p => {
+        const a = document.createElement("a");
+        a.className = "tpl-card"; a.href = "app?preset=" + encodeURIComponent(p.id);
+        a.innerHTML =
+          '<div class="tpl-thumb">' + thumb(p.task) + '</div>' +
+          '<div class="tpl-body"><h3>' + p.name + '</h3><p>' + p.description + '</p>' +
+          '<div class="tpl-tags"><span class="tag">' + p.data_type + '</span>' +
+          '<span class="tag">' + p.use_case + '</span></div></div>';
+        grid.appendChild(a);
+      });
+    }
+    fetch("api/presets").then(r => r.json()).then(ps => {
+      PRESETS = ps; renderChips(); renderCards();
+    }).catch(() => { document.getElementById("start").style.display = "none"; });
+  </script>
 </body>
 </html>

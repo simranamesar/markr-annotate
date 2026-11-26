@@ -29,9 +29,32 @@ IMAGES_DIR = DATA / "images"
 IMAGES_DIR.mkdir(parents=True, exist_ok=True)
 
 
+PRESETS_PATH = BASE / "presets.json"
+
+
+def _load_presets() -> list[dict]:
+    try:
+        return json.loads(PRESETS_PATH.read_text())
+    except Exception:
+        return []
+
+
+def _ensure_preset_classes():
+    """Make sure every class named by a preset exists in the DB."""
+    names = {n for p in _load_presets() for n in p.get("classes", [])}
+    if not names:
+        return
+    conn = db.get_conn()
+    for n in sorted(names):
+        conn.execute("INSERT OR IGNORE INTO classes (name, coco_id) VALUES (?, NULL)", (n,))
+    conn.commit()
+    conn.close()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db.init_db()
+    _ensure_preset_classes()
     yield
 
 
@@ -228,6 +251,12 @@ def _class_id_by_name(name: str):
     return row["id"] if row else None
 
 
+@app.get("/api/presets")
+def list_presets():
+    """Use-case templates for the 'new project' gallery."""
+    return _load_presets()
+
+
 @app.get("/api/model/health")
 def model_health():
     try:
@@ -236,16 +265,25 @@ def model_health():
         return {"available": False, "reason": str(e)}
 
 
+@app.get("/api/models")
+def model_list():
+    """Detector models the model service can serve (for the model selector)."""
+    try:
+        return assist_client.models()
+    except assist_client.ModelUnavailable as e:
+        return {"detectors": [], "reason": str(e)}
+
+
 @app.post("/api/images/{image_id}/detect")
-def detect_proposals(image_id: int, conf: float = 0.5):
-    """Run the detector and store its boxes as 'proposed' annotations.
+def detect_proposals(image_id: int, conf: float = 0.5, model: str = "coco"):
+    """Run the chosen detector and store its boxes as 'proposed' annotations.
 
     Proposals the user hasn't confirmed get status='proposed' and source='proposal',
     so provenance (manual vs AI vs edited) is tracked for the effort analysis.
     """
     row = _image_row(image_id)
     try:
-        proposals = assist_client.detect(_image_bytes(row), row["filename"], conf)
+        proposals = assist_client.detect(_image_bytes(row), row["filename"], conf, model)
     except assist_client.ModelUnavailable as e:
         raise HTTPException(503, f"model service unavailable: {e}")
 

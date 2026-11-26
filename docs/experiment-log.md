@@ -40,6 +40,18 @@ and the official `sam2` package before relying on either.
 | 25 Nov | SAM + torchvision API check against installed transformers 5.24 | `get_image_embeddings`, `post_process_masks`, weights enum all present | API stable across the major version |
 | 25 Nov | Graceful model-offline handling | `/api/model/health` returns `available:false`; UI shows "model offline", manual mode works | api↔model decoupled over HTTP with try/except |
 | 25 Nov | Two-service Docker Compose (api + model) with CPU default + GPU override file | compose config written; healthcheck + weight-cache volume | keeps one image for CPU/GPU via `MARKR_DEVICE=auto` |
+| 26 Nov | Deploy on datalab (Jupyter/GPU), no Docker, two uvicorn services | `/health` device=cuda, `/api/model/health` available=true, UI HTML served | bare uvicorn + relative URLs; GPU picked up by `MARKR_DEVICE=auto` |
+| 26 Nov | Fine-tune training pipeline (`det_common.py`, `train_detector.py`, `improve_loop.py`) | dataset→train→pycocotools mAP validated end-to-end on fake data (CPU, untrained) | standard torchvision detection training; reused across trainer + experiment |
+| 26 Nov | Detector serving loads a fine-tuned custom-class checkpoint | builds a K+1 head from `class_names` before `load_state_dict` | matches the trainer's save format |
+| 26 Nov | Hardened SAM segmenter to the documented HF pattern | cache embedding + PIL image; inject `image_embeddings=`; pop sizes before forward | robust across transformers versions; fixes the fragile dummy-image path |
+| 27 Nov | Use-case presets + "new project" template gallery (Scale-Studio-style) + runtime model selector | 6 presets served; defect classes auto-seeded; gallery on landing; model dropdown; graceful when model offline | config-driven presets.json + multi-detector registry; general tool, many use cases |
+| 27 Nov | Multi-detector registry in the model service | serves `coco` + any `weights/*.pth` by name; `/detect?model=` picks | one app can switch COCO vs fine-tuned defect model with no restart |
+
+## What didn't work (and the fix) — continued
+
+| Date | Tried | What happened | Root cause | Fix |
+|---|---|---|---|---|
+| 27 Nov | AI assist on bare-metal Mac | `Read-only file system: '/weights'` on first SAM/detector call | config forced HF/torch cache to `/weights` (writable only in the Docker volume, not at the Mac FS root) | only override the cache when `MARKR_WEIGHTS_DIR` is set (Docker); otherwise use the default `~/.cache`. This was the real cause of "assist doesn't work". |
 
 ## What didn't work (and the fix)
 
@@ -50,10 +62,23 @@ and the official `sam2` package before relying on either.
 | 25 Nov | Download SAM weights from Hugging Face in sandbox | 403 Forbidden (huggingface.co) | sandbox network allowlist | same — runs on datalab; `/weights` volume caches after first pull |
 | 22 Nov | Store planning docs in the Claude project | write refused: project over size limit | project storage full | keep `docs/experiment-log.md`, plan, market research as repo/workspace files |
 
-## Failure cases to collect (for the report)
-_(fill during evaluation: small defects, low-contrast crazing, occlusion, wrong
-class from the COCO-pretrained detector on defect images, poor SAM mask on thin
-scratches)_
+## Failure cases (for the report)
+- **26 Nov — COCO detector labels an airplane as "backpack"** (observed in the
+  demo). The generic COCO-pretrained detector misfires on out-of-distribution or
+  ambiguous images. Fixes we apply: raise the confidence threshold, and fine-tune
+  on the real classes. This is the motivating evidence for why pretrained-only is
+  not enough and the improve-loop matters. (Label mapping verified correct:
+  idx 5 = airplane, 27 = backpack — it's a model error, not a bug.)
+- _(to collect during evaluation: small/low-contrast crazing, occlusion, poor SAM
+  mask on thin scratches, detector confusion between inclusion vs patches)_
+
+## The experiment plan (for max-grade evaluation)
+1. **Round 0 baseline:** pretrained-head detector on NEU-DET holdout → mAP≈0 (defects unseen).
+2. **Fine-tune** (`train_detector.py`) → **Round 1** mAP on the same holdout. The jump is the headline.
+3. **Improve-loop** (`improve_loop.py`): mAP vs labeled-data fraction (0.1/0.25/0.5/1.0) → curve + plot.
+4. **SAM NoC/mIoU** (`sam_noc.py`): simulated-click mask quality (needs mask GT, e.g. Severstal).
+5. **Effort study** (`effort_report.py`): manual vs assisted via study mode.
+6. Serve the fine-tuned weights (`MARKR_DETECTOR_WEIGHTS`) so the app's Pre-annotate works on defects.
 
 ## Open ideas / next
 - Fine-tune the detector on NEU-DET corrected labels (improve-loop round 1), re-run mAP.

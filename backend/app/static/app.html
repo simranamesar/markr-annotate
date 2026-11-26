@@ -3,16 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <base href="./">
   <title>Markr — annotator</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="static/style.css">
 </head>
 <body>
 <div class="app">
   <header class="topbar">
-    <a class="mark" href="/" title="Markr home">
+    <a class="mark" href="." title="Markr home">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <circle cx="12" cy="12" r="7" stroke="#fff" stroke-width="1.6"/>
         <path d="M12 1v5M12 18v5M1 12h5M18 12h5" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>
@@ -21,6 +22,7 @@
       <span class="word">Markr</span>
     </a>
     <div class="status">
+      <span class="seg" id="preset-seg" style="display:none">project&nbsp;<b id="preset-name"></b></span>
       <span class="seg"><span id="model-dot" class="dot"></span><span id="assist-note">checking model…</span></span>
       <span class="seg">mode&nbsp;
         <select id="mode">
@@ -58,6 +60,9 @@
           <button data-tool="polygon" class="btn tool">Polygon</button>
           <button data-tool="smart" class="btn tool" title="AI click-to-mask">AI&nbsp;mask</button>
         </span>
+        <label class="seg" style="color:var(--ink-2)">model&nbsp;
+          <select id="model-select"><option value="coco">coco</option></select>
+        </label>
         <button id="preannotate" class="btn btn-accent">Pre-annotate</button>
         <span class="sep"></span>
         <button id="undo" class="btn btn-ghost">Undo</button>
@@ -65,7 +70,17 @@
         <span id="hint" class="hint">Pick a class, then draw a box, click a polygon, or use AI mask.</span>
       </div>
       <div class="stage" id="stage">
-        <canvas id="canvas"></canvas>
+        <div class="stage-empty" id="stage-empty">
+          <svg width="52" height="52" viewBox="0 0 52 52" fill="none" aria-hidden="true">
+            <rect x="6" y="10" width="40" height="32" rx="3" stroke="#9aa7b2" stroke-width="2"/>
+            <circle cx="18" cy="21" r="3.5" fill="#9aa7b2"/>
+            <path d="M10 38l11-11 8 7 7-6 6 6" stroke="#9aa7b2" stroke-width="2" fill="none" stroke-linejoin="round"/>
+          </svg>
+          <p class="stage-empty-title">No image open</p>
+          <p class="stage-empty-sub">Upload images to start annotating.</p>
+          <button class="btn btn-primary" id="empty-upload">Choose images</button>
+        </div>
+        <canvas id="canvas" style="display:none"></canvas>
       </div>
     </main>
 
@@ -120,9 +135,9 @@
         <section>
           <h2>Export</h2>
           <div class="stack">
-            <a href="/api/export/coco" download="annotations_coco.json"><button class="btn block">COCO JSON (boxes + masks)</button></a>
-            <a href="/api/export/yolo?segmentation=false" download><button class="btn block">YOLO — boxes</button></a>
-            <a href="/api/export/yolo?segmentation=true" download><button class="btn block">YOLO — masks</button></a>
+            <a href="api/export/coco" download="annotations_coco.json"><button class="btn block">COCO JSON (boxes + masks)</button></a>
+            <a href="api/export/yolo?segmentation=false" download><button class="btn block">YOLO — boxes</button></a>
+            <a href="api/export/yolo?segmentation=true" download><button class="btn block">YOLO — masks</button></a>
           </div>
         </section>
       </div>
@@ -130,6 +145,6 @@
   </div>
 </div>
 <div id="toasts"></div>
-<script src="/static/app.js"></script>
+<script src="static/app.js"></script>
 </body>
 </html>
