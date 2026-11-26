@@ -22,6 +22,28 @@ python eval/sam_noc.py --gt masks_coco.json --images imgs/ \
 ```
 Reports mIoU after 1/3/5 clicks and NoC@0.85 / NoC@0.90.
 
+## 1b. Training & research experiments (on the GPU box)
+
+```bash
+# fine-tune + round-0 vs round-1 mAP, per-epoch eval, best checkpoint saved
+python scripts/train_detector.py --coco data/neu_det_coco/annotations.json \
+    --images data/neu_det_coco/images --epochs 12 --eval-every 3 --out weights/neu_det.pth
+
+# improve-loop: mAP vs amount of labeled data
+python scripts/improve_loop.py --coco ... --images ... --fractions 0.1,0.25,0.5,1.0 --epochs 12
+
+# active learning: uncertainty vs random sampling (writes active_learning.csv/.png)
+python scripts/active_learning.py --coco ... --images ... --seed-size 20 --batch 20 --rounds 4 --epochs 8
+
+# architecture comparison: Faster R-CNN vs RetinaNet (writes model_comparison.csv)
+python scripts/compare_models.py --coco ... --images ... --archs faster_rcnn,retinanet --epochs 12
+
+# SAM variant comparison: run sam_noc.py twice with different SAM checkpoints
+MARKR_SAM_MODEL=facebook/sam-vit-base python eval/sam_noc.py --gt masks_coco.json --images imgs/
+```
+View any of the result files (`*.csv`, `weights/*.metrics.json`) in the app's
+**Metrics** page (top bar of the annotator): drop the files in and it charts them.
+
 ## 2. Effort saved (manual vs assisted)
 
 After annotating (ideally via **study mode**), summarise the logged events:

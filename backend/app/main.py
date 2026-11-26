@@ -310,6 +310,31 @@ def detect_proposals(image_id: int, conf: float = 0.5, model: str = "coco"):
     return {"created": created, "skipped_unknown_classes": sorted(set(skipped))}
 
 
+@app.post("/api/queue")
+def review_queue(model: str = "coco"):
+    """Active learning in the product: score every image by the detector's
+    uncertainty (1 - mean of its top-3 box scores) and return image ids ordered
+    most-uncertain first, so the user labels the most informative images first."""
+    conn = db.get_conn()
+    imgs = db.rows_to_dicts(conn.execute("SELECT * FROM images ORDER BY id").fetchall())
+    conn.close()
+    scored = []
+    for im in imgs:
+        path = IMAGES_DIR / im["filename"]
+        if not path.exists():
+            continue
+        try:
+            props = assist_client.detect(path.read_bytes(), im["filename"], 0.0, model)
+        except assist_client.ModelUnavailable as e:
+            raise HTTPException(503, f"model service unavailable: {e}")
+        top = sorted((p["score"] for p in props), reverse=True)[:3]
+        uncertainty = 1.0 - (sum(top) / len(top) if top else 0.0)
+        scored.append({"image_id": im["id"], "uncertainty": round(uncertainty, 4),
+                       "n_proposals": len(props)})
+    scored.sort(key=lambda s: s["uncertainty"], reverse=True)
+    return {"queue": scored}
+
+
 @app.post("/api/images/{image_id}/embed")
 def embed_image(image_id: int):
     row = _image_row(image_id)
@@ -476,6 +501,11 @@ def landing():
 @app.get("/app", response_class=HTMLResponse)
 def annotator():
     return (BASE / "static" / "app.html").read_text()
+
+
+@app.get("/metrics", response_class=HTMLResponse)
+def metrics_page():
+    return (BASE / "static" / "metrics.html").read_text()
 
 
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")

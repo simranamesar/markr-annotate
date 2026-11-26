@@ -18,6 +18,8 @@ let smart = null;                                       // active click-to-mask 
 let effort = { open: null, clicks: 0, mode: "manual" };
 let currentModel = "coco";                              // active detector (model selector)
 let currentPreset = null;                               // use-case preset, if any
+let imageOrder = [];                                    // image ids in filmstrip order
+let queueOrder = null;                                  // active-learning ordering, if applied
 
 const palette = ["#2563eb","#dc2626","#16a34a","#d97706","#7c3aed","#0891b2",
   "#db2777","#65a30d","#ea580c","#4f46e5","#0d9488","#be123c"];
@@ -41,6 +43,9 @@ async function init() {
   document.getElementById("mode").onchange = e => { effort.mode = e.target.value; };
   document.getElementById("upload").onchange = handleUpload;
   document.getElementById("empty-upload").onclick = () => document.getElementById("upload").click();
+  const confEl = document.getElementById("conf");
+  confEl.oninput = () => { document.getElementById("conf-val").textContent = parseFloat(confEl.value).toFixed(2); };
+  document.getElementById("queue-btn").onclick = reviewQueue;
 
   canvas.addEventListener("mousedown", onDown);
   canvas.addEventListener("mousemove", onMove);
@@ -215,7 +220,12 @@ async function handleUpload(e) {
 }
 
 async function loadImages() {
-  const imgs = await (await fetch(`api/images`)).json();
+  let imgs = await (await fetch(`api/images`)).json();
+  if (queueOrder) {                        // active-learning ordering
+    const rank = new Map(queueOrder.map((id, i) => [id, i]));
+    imgs.sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9));
+  }
+  imageOrder = imgs.map(im => im.id);
   const ul = document.getElementById("image-list");
   ul.innerHTML = "";
   imgs.forEach(im => {
@@ -309,6 +319,18 @@ function onKey(e) {
     else if (smart && smart.preview) commitSmart();
   }
   if (e.key === "Escape") { draft = null; smart = null; redraw(); }
+  // shortcuts (ignored while typing in a field)
+  const t = document.activeElement;
+  if (t && /INPUT|SELECT|TEXTAREA/.test(t.tagName)) return;
+  if (e.key === "b") selectTool("box");
+  else if (e.key === "p") selectTool("polygon");
+  else if (e.key === "m" && modelOK) selectTool("smart");
+  else if (e.key === "a" && modelOK) preAnnotate();
+  else if (e.key === "ArrowRight") nextImage(1);
+  else if (e.key === "ArrowLeft") nextImage(-1);
+  else if ((e.key === "Delete" || e.key === "Backspace") && selectedId != null) {
+    e.preventDefault(); deleteSelected();
+  }
 }
 
 function finishPolygon() {
@@ -325,7 +347,7 @@ async function preAnnotate() {
   btn.disabled = true; btn.textContent = "Detecting…";
   const t0 = performance.now();
   try {
-    const conf = 0.5;
+    const conf = parseFloat(document.getElementById("conf").value);
     const res = await fetch(
       `api/images/${image.id}/detect?conf=${conf}&model=${encodeURIComponent(currentModel)}`,
       { method: "POST" });
@@ -342,6 +364,37 @@ async function preAnnotate() {
   } finally {
     btn.disabled = false; btn.textContent = "Pre-annotate (AI)";
   }
+}
+
+// ---------------- AI: review queue (active learning) ----------------
+async function reviewQueue() {
+  if (!image) return;
+  if (!modelOK) { toast("Model offline — can't score uncertainty", "err"); return; }
+  const btn = document.getElementById("queue-btn");
+  btn.disabled = true; btn.textContent = "Scoring…";
+  try {
+    const r = await fetch(`api/queue?model=${encodeURIComponent(currentModel)}`, { method: "POST" });
+    if (!r.ok) throw new Error(await r.text());
+    const { queue } = await r.json();
+    queueOrder = queue.map(q => q.image_id);
+    await loadImages();
+    toast(`Queue ready — most-uncertain images first (${queue.length})`, "ok");
+  } catch (e) {
+    toast("Queue failed: " + e.message, "err");
+  } finally {
+    btn.disabled = false; btn.textContent = "Review queue";
+  }
+}
+
+function nextImage(dir) {
+  if (!image || !imageOrder.length) return;
+  const i = imageOrder.indexOf(image.id);
+  const j = i + dir;
+  if (j < 0 || j >= imageOrder.length) return;
+  fetch(`api/images`).then(r => r.json()).then(imgs => {
+    const im = imgs.find(x => x.id === imageOrder[j]);
+    if (im) openImage(im);
+  });
 }
 
 // ---------------- AI: SAM click-to-mask ----------------

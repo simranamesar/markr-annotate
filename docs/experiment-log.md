@@ -62,6 +62,31 @@ and the official `sam2` package before relying on either.
 | 25 Nov | Download SAM weights from Hugging Face in sandbox | 403 Forbidden (huggingface.co) | sandbox network allowlist | same — runs on datalab; `/weights` volume caches after first pull |
 | 22 Nov | Store planning docs in the Claude project | write refused: project over size limit | project storage full | keep `docs/experiment-log.md`, plan, market research as repo/workspace files |
 
+## Results (first real run, 27 Nov)
+
+**NOTE:** this run used the pre-fix converter → only 239 images / 529 boxes (~13% of NEU-DET).
+Re-run on full ~1800 images expected to be higher. Numbers below are the first datapoint.
+
+Detector fine-tuning (Faster R-CNN, 191 train / 48 holdout):
+| Round | Model | mAP@0.5 | mAP@0.5:0.95 |
+|---|---|---|---|
+| 0 | COCO-pretrained (defects unseen) | 0.000 | 0.000 |
+| 1 | fine-tuned, 12 epochs | **0.474** | 0.138 |
+
+Improve-loop (mAP@0.5 vs labeled fraction, 8 epochs each):
+| fraction | train imgs | mAP@0.5 | mAP@0.5:0.95 |
+|---|---|---|---|
+| 0.10 | 19 | 0.146 | 0.032 |
+| 0.25 | 47 | 0.188 | 0.040 |
+| 0.50 | 95 | 0.217 | 0.050 |
+| 1.00 | 191 | 0.241 | 0.058 |
+
+Takeaways: (1) 0.000 → 0.474 confirms the COCO detector is blind to defects and fine-tuning fixes it;
+(2) monotonic rise with data = the improve-loop works. Caveats: n small (subset), improve-loop at
+8 epochs underperforms the 12-epoch headline → re-run improve-loop at 12 epochs + on full data.
+
+Still to run: full-data re-train, SAM NoC/mIoU (needs mask GT, e.g. Severstal), effort study (study mode).
+
 ## Failure cases (for the report)
 - **26 Nov — COCO detector labels an airplane as "backpack"** (observed in the
   demo). The generic COCO-pretrained detector misfires on out-of-distribution or

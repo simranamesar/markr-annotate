@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <base href="./">
+  <title>Markr — metrics</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="static/style.css">
+  <style>
+    .wrap { max-width: 960px; margin: 0 auto; padding: 28px 24px 60px; }
+    .mhead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+    .mhead h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
+    .drop { border: 1px dashed var(--line); border-radius: var(--radius); padding: 22px; text-align: center;
+      color: var(--ink-3); margin: 16px 0 26px; cursor: pointer; }
+    .drop:hover { border-color: var(--accent); background: var(--accent-wash); color: var(--accent-ink); }
+    .chart-card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface);
+      padding: 18px; margin-bottom: 20px; box-shadow: var(--shadow); }
+    .chart-card h2 { font-size: 15px; margin: 0 0 12px; }
+    canvas.chart { width: 100%; height: 300px; display: block; }
+    table { border-collapse: collapse; width: 100%; font-size: 13px; }
+    th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line-2); }
+    th { color: var(--ink-2); font-weight: 600; }
+    td.num, th.num { font-family: var(--mono); text-align: right; }
+    .muted { color: var(--ink-3); font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="mhead">
+      <h1>Metrics</h1>
+      <a class="btn btn-ghost" href="app">← Annotator</a>
+    </div>
+    <p class="muted">Load result files produced on the lab:
+      <code>metrics.json</code> (training), <code>improve_loop.csv</code>,
+      <code>active_learning.csv</code>, <code>model_comparison.csv</code>.</p>
+    <label class="drop">
+      Drop or choose result files (.csv / .json)
+      <input type="file" id="files" accept=".csv,.json" multiple style="display:none">
+    </label>
+    <div id="out"></div>
+  </div>
+
+  <script>
+    const out = document.getElementById("out");
+    document.getElementById("files").onchange = e => {
+      for (const f of e.target.files) {
+        const r = new FileReader();
+        r.onload = () => handle(f.name, r.result);
+        r.readAsText(f);
+      }
+    };
+
+    function parseCSV(text) {
+      const lines = text.trim().split(/\r?\n/);
+      const head = lines[0].split(",");
+      return lines.slice(1).map(l => {
+        const c = l.split(","); const o = {};
+        head.forEach((h, i) => o[h.trim()] = isNaN(+c[i]) ? c[i] : +c[i]);
+        return o;
+      });
+    }
+
+    function card(title) {
+      const d = document.createElement("div"); d.className = "chart-card";
+      d.innerHTML = "<h2>" + title + "</h2>";
+      out.appendChild(d); return d;
+    }
+
+    // minimal line chart: series=[{name,color,points:[[x,y]]}]
+    function lineChart(parent, series, xlabel, ylabel) {
+      const cv = document.createElement("canvas"); cv.className = "chart";
+      parent.appendChild(cv);
+      const dpr = window.devicePixelRatio || 1;
+      const W = cv.clientWidth, H = 300; cv.width = W * dpr; cv.height = H * dpr;
+      const ctx = cv.getContext("2d"); ctx.scale(dpr, dpr);
+      const pad = { l: 52, r: 16, t: 14, b: 40 };
+      const xs = series.flatMap(s => s.points.map(p => p[0]));
+      const ys = series.flatMap(s => s.points.map(p => p[1]));
+      const xmin = Math.min(...xs), xmax = Math.max(...xs);
+      const ymin = 0, ymax = Math.max(0.05, Math.max(...ys) * 1.15);
+      const X = x => pad.l + (xmax === xmin ? 0.5 : (x - xmin) / (xmax - xmin)) * (W - pad.l - pad.r);
+      const Y = y => H - pad.b - (y - ymin) / (ymax - ymin) * (H - pad.t - pad.b);
+      ctx.strokeStyle = "#e4eaef"; ctx.fillStyle = "#7c8a96"; ctx.font = "11px IBM Plex Mono, monospace";
+      for (let i = 0; i <= 5; i++) {
+        const y = ymin + (ymax - ymin) * i / 5;
+        ctx.beginPath(); ctx.moveTo(pad.l, Y(y)); ctx.lineTo(W - pad.r, Y(y)); ctx.stroke();
+        ctx.fillText(y.toFixed(2), 10, Y(y) + 3);
+      }
+      xs.filter((v, i, a) => a.indexOf(v) === i).sort((a, b) => a - b).forEach(x => {
+        ctx.fillText(String(x), X(x) - 6, H - pad.b + 16);
+      });
+      ctx.fillStyle = "#47515b"; ctx.fillText(xlabel, (W) / 2 - 30, H - 6);
+      series.forEach(s => {
+        ctx.strokeStyle = s.color; ctx.fillStyle = s.color; ctx.lineWidth = 2;
+        ctx.beginPath();
+        s.points.forEach((p, i) => i ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1])));
+        ctx.stroke();
+        s.points.forEach(p => { ctx.beginPath(); ctx.arc(X(p[0]), Y(p[1]), 3, 0, 7); ctx.fill(); });
+      });
+      // legend
+      let lx = pad.l;
+      series.forEach(s => {
+        ctx.fillStyle = s.color; ctx.fillRect(lx, 6, 10, 10);
+        ctx.fillStyle = "#47515b"; ctx.fillText(s.name, lx + 14, 15);
+        lx += 24 + ctx.measureText(s.name).width;
+      });
+    }
+
+    function table(parent, rows, cols) {
+      const t = document.createElement("table");
+      t.innerHTML = "<tr>" + cols.map(c => `<th class="${typeof rows[0][c] === 'number' ? 'num' : ''}">${c}</th>`).join("") + "</tr>" +
+        rows.map(r => "<tr>" + cols.map(c => `<td class="${typeof r[c] === 'number' ? 'num' : ''}">${r[c]}</td>`).join("") + "</tr>").join("");
+      parent.appendChild(t);
+    }
+
+    function handle(name, text) {
+      try {
+        if (name.endsWith(".json")) {
+          const d = JSON.parse(text);
+          const c = card("Training — " + name);
+          if (d.history && d.history.length) {
+            lineChart(c, [
+              { name: "mAP@0.5", color: "#2a5bd7", points: d.history.map(h => [h.epoch, h.mAP_50]) },
+              { name: "mAP@0.5:0.95", color: "#1b8a5f", points: d.history.map(h => [h.epoch, h.mAP_50_95]) },
+            ], "epoch", "mAP");
+          }
+          const r0 = (d.round0_holdout || {}).mAP_50, r1 = (d.round1_holdout || {}).mAP_50;
+          const p = document.createElement("p"); p.className = "muted";
+          p.innerHTML = `round 0 (pretrained): <b>${r0 ?? "?"}</b> → round 1 (fine-tuned): <b>${r1 ?? "?"}</b> mAP@0.5`;
+          c.appendChild(p);
+          return;
+        }
+        const rows = parseCSV(text);
+        if ("strategy" in rows[0]) {           // active learning
+          const c = card("Active learning — " + name);
+          const strat = [...new Set(rows.map(r => r.strategy))];
+          const colors = { random: "#c67d1a", uncertainty: "#2a5bd7" };
+          lineChart(c, strat.map(s => ({
+            name: s, color: colors[s] || "#6b4fd0",
+            points: rows.filter(r => r.strategy === s).map(r => [r.n_labeled, r.mAP_50]),
+          })), "labeled images", "mAP@0.5");
+        } else if ("arch" in rows[0]) {        // model comparison
+          const c = card("Model comparison — " + name);
+          table(c, rows, Object.keys(rows[0]));
+        } else if ("fraction" in rows[0] || "n_train" in rows[0]) {  // improve loop
+          const c = card("Improve-loop — " + name);
+          lineChart(c, [
+            { name: "mAP@0.5", color: "#2a5bd7", points: rows.map(r => [r.n_train, r.mAP_50]) },
+            { name: "mAP@0.5:0.95", color: "#1b8a5f", points: rows.map(r => [r.n_train, r.mAP_50_95]) },
+          ], "labeled training images", "mAP");
+        } else {
+          const c = card(name); table(c, rows, Object.keys(rows[0]));
+        }
+      } catch (err) {
+        const c = card("Could not read " + name); c.querySelector("h2").after(
+          Object.assign(document.createElement("p"), { className: "muted", textContent: err.message }));
+      }
+    }
+  </script>
+</body>
+</html>
