@@ -91,7 +91,7 @@ def build_model(num_classes: int, pretrained: bool = True, arch: str = "faster_r
     return model
 
 
-@torch.inference_mode()
+@torch.no_grad()
 def image_uncertainty(model, dataset, device):
     """Per-image uncertainty for active learning: 1 - (mean of top-k box scores).
 
@@ -140,7 +140,7 @@ def train(model, dataset, device, epochs=10, bs=4, lr=0.005, log=print):
     return model
 
 
-@torch.inference_mode()
+@torch.no_grad()
 def evaluate_map(model, dataset, device, coco_json: str):
     """COCO mAP on `dataset` against the full GT json, via pycocotools."""
     from pycocotools.coco import COCO

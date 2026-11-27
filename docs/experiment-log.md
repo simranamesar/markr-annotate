@@ -85,7 +85,14 @@ Takeaways: (1) 0.000 → 0.474 confirms the COCO detector is blind to defects an
 (2) monotonic rise with data = the improve-loop works. Caveats: n small (subset), improve-loop at
 8 epochs underperforms the 12-epoch headline → re-run improve-loop at 12 epochs + on full data.
 
-Still to run: full-data re-train, SAM NoC/mIoU (needs mask GT, e.g. Severstal), effort study (study mode).
+Model comparison (subset, 12 epochs): Faster R-CNN mAP@0.5 **0.402** vs RetinaNet **0.189**
+(41.3M/102s vs 36.5M/94s) → justifies Faster R-CNN as default.
+
+Active learning (subset, noisy, single seed): uncertainty vs random curves overlap
+(unc 0.137/0.135/0.247/0.179/0.203 vs rand 0.080/0.149/0.223/0.171/0.216 at n=20..100).
+Finding: inconclusive at this scale — needs full data + seed averaging.
+
+Still to run: full-data re-train (re-run prepare_neu_det FIRST), SAM NoC/mIoU (Severstal), effort study (study mode).
 
 ## Failure cases (for the report)
 - **26 Nov — COCO detector labels an airplane as "backpack"** (observed in the

@@ -124,19 +124,29 @@ Monotonic improvement: more human-corrected labels → better model. This is a
 small-scale analogue of the SAM data engine. See `improve_loop.png`. ⟨replace
 with full-data, 12-epoch curve⟩
 
-### 5.3 Active learning — uncertainty vs random ⟨TODO numbers⟩
+### 5.3 Active learning — uncertainty vs random
 
 `scripts/active_learning.py` compares labeling the most-uncertain images first
 (1 − mean top-k box score) against random, retraining and re-measuring on a fixed
-holdout each round. Expected result: the uncertainty curve reaches a given mAP
-with fewer labels. ⟨insert active_learning.png + the crossover⟩
+holdout each round. On the current ~239-image subset (seed 20, +20/round, 8
+epochs, single seed) the two curves overlap and are noisy — uncertainty leads at
+some rounds (0.137 vs 0.080 at n=20; 0.247 vs 0.223 at n=60) but not
+consistently. **Finding: inconclusive at this scale**; a reliable comparison
+needs the full dataset, more epochs and averaging over several seeds. ⟨re-run on
+full data; insert active_learning.png⟩
 
-### 5.4 Detector architecture comparison ⟨TODO numbers⟩
+### 5.4 Detector architecture comparison
 
-`scripts/compare_models.py` trains Faster R-CNN and RetinaNet on the same split.
-Report mAP@0.5, mAP@0.5:0.95, parameter count and training time, to justify the
-detector choice. SAM ViT-B vs a lighter variant is compared via `eval/sam_noc.py`
-with different `MARKR_SAM_MODEL`.
+`scripts/compare_models.py`, same split (⟨subset; re-run on full data⟩):
+
+| Architecture | mAP@0.5 | mAP@0.5:0.95 | params | train time |
+|---|---|---|---|---|
+| **Faster R-CNN (ours)** | **0.402** | 0.109 | 41.3M | 102 s |
+| RetinaNet v2 | 0.189 | 0.046 | 36.5M | 94 s |
+
+Faster R-CNN clearly outperforms RetinaNet on this small-object defect task at a
+similar cost, justifying it as Markr's default detector. SAM ViT-B vs a lighter
+variant is compared via `eval/sam_noc.py` with different `MARKR_SAM_MODEL`.
 
 ### 5.5 SAM mask quality — simulated clicks ⟨TODO⟩
 
