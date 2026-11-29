@@ -12,8 +12,7 @@ project-specific detector. Built for a solo ML practitioner or small lab buildin
 a detection/segmentation dataset — with an in-depth fine-tuning case study on
 industrial surface defects.
 
-> Exam project for *AI Vision* (SRH Hochschule Heidelberg). The annotation UI,
-> data model, API, export, study mode and evaluation are written from scratch.
+> The annotation UI, data model, API, export, study mode and evaluation are written from scratch.
 > Open-source libraries and pretrained models are used as building blocks and
 > cited; no existing annotation tool is forked or wrapped, and no hosted model
 > API is used — every model is downloaded and run locally in our own code.
