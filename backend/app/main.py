@@ -20,7 +20,7 @@ from pydantic import BaseModel
 
 from . import db
 from . import assist_client
-from .models import ClassIn, AnnotationIn, EventIn
+from .models import ClassIn, ClassPatch, AnnotationIn, EventIn, ProjectIn, ProjectPatch
 from .export import build_coco, build_yolo
 
 BASE = Path(__file__).resolve().parent
@@ -32,66 +32,185 @@ IMAGES_DIR.mkdir(parents=True, exist_ok=True)
 PRESETS_PATH = BASE / "presets.json"
 
 
-def _load_presets() -> list[dict]:
+def _load_templates() -> list[dict]:
+    """Optional starter label sets, shown when creating a project. They are
+    pure conveniences: a new project can ignore them and define labels from
+    scratch, and any copied label can be edited or deleted. No template is ever
+    injected into the database on its own."""
     try:
         return json.loads(PRESETS_PATH.read_text())
     except Exception:
         return []
 
 
-def _ensure_preset_classes():
-    """Make sure every class named by a preset exists in the DB."""
-    names = {n for p in _load_presets() for n in p.get("classes", [])}
-    if not names:
-        return
-    conn = db.get_conn()
-    for n in sorted(names):
-        conn.execute("INSERT OR IGNORE INTO classes (name, coco_id) VALUES (?, NULL)", (n,))
-    conn.commit()
-    conn.close()
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db.init_db()
-    _ensure_preset_classes()
     yield
 
 
 app = FastAPI(title="Markr — AI-Assisted Image Annotation", lifespan=lifespan)
 
 
-# ---------------- Classes ----------------
-@app.get("/api/classes")
-def list_classes():
+def _resolve_project(project_id: int | None) -> int:
+    return project_id if project_id is not None else db.default_project_id()
+
+
+# ---------------- Projects ----------------
+@app.get("/api/projects")
+def list_projects():
     conn = db.get_conn()
-    rows = conn.execute("SELECT * FROM classes ORDER BY name").fetchall()
+    rows = conn.execute("SELECT * FROM projects ORDER BY id").fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["n_classes"] = conn.execute(
+            "SELECT COUNT(*) FROM classes WHERE project_id=?", (r["id"],)).fetchone()[0]
+        d["n_images"] = conn.execute(
+            "SELECT COUNT(*) FROM images WHERE project_id=?", (r["id"],)).fetchone()[0]
+        d["n_annotations"] = conn.execute(
+            "SELECT COUNT(*) FROM annotations a JOIN images i ON a.image_id=i.id"
+            " WHERE i.project_id=? AND a.status!='rejected'", (r["id"],)).fetchone()[0]
+        d["n_labeled_images"] = conn.execute(
+            "SELECT COUNT(DISTINCT a.image_id) FROM annotations a JOIN images i ON a.image_id=i.id"
+            " WHERE i.project_id=? AND a.status='confirmed'", (r["id"],)).fetchone()[0]
+        out.append(d)
     conn.close()
-    return db.rows_to_dicts(rows)
+    return out
+
+
+@app.patch("/api/projects/{project_id}")
+def update_project(project_id: int, patch: ProjectPatch):
+    sets, vals = [], []
+    if patch.name is not None: sets.append("name=?"); vals.append(patch.name)
+    if patch.task is not None: sets.append("task=?"); vals.append(patch.task)
+    if not sets:
+        raise HTTPException(400, "nothing to update")
+    vals.append(project_id)
+    conn = db.get_conn()
+    conn.execute(f"UPDATE projects SET {', '.join(sets)} WHERE id=?", vals)
+    conn.commit()
+    row = conn.execute("SELECT * FROM projects WHERE id=?", (project_id,)).fetchone()
+    conn.close()
+    if not row:
+        raise HTTPException(404, "no such project")
+    return dict(row)
+
+
+@app.post("/api/projects")
+def create_project(p: ProjectIn):
+    # Gather optional starter labels: an explicit list wins, else a template.
+    starter: list[str] = list(p.labels or [])
+    if not starter and p.template_id:
+        tpl = next((t for t in _load_templates() if t.get("id") == p.template_id), None)
+        if tpl:
+            starter = list(tpl.get("classes", []))
+    conn = db.get_conn()
+    cur = conn.execute(
+        "INSERT INTO projects (name, task, created_at) VALUES (?,?,?)",
+        (p.name, p.task, db.now()))
+    pid = cur.lastrowid
+    for i, name in enumerate(starter):
+        conn.execute("INSERT OR IGNORE INTO classes (project_id, name, coco_id, color)"
+                     " VALUES (?,?,NULL,?)", (pid, name, db.pick_color(i)))
+    conn.commit()
+    row = conn.execute("SELECT * FROM projects WHERE id=?", (pid,)).fetchone()
+    conn.close()
+    return dict(row)
+
+
+@app.delete("/api/projects/{project_id}")
+def delete_project(project_id: int):
+    conn = db.get_conn()
+    # remove image files belonging to the project before cascading the rows
+    for r in conn.execute("SELECT filename FROM images WHERE project_id=?", (project_id,)):
+        f = IMAGES_DIR / r["filename"]
+        if f.exists():
+            f.unlink()
+    conn.execute("DELETE FROM projects WHERE id=?", (project_id,))
+    conn.commit()
+    conn.close()
+    return {"deleted": project_id}
+
+
+# ---------------- Classes (per project) ----------------
+@app.get("/api/classes")
+def list_classes(project_id: int | None = None):
+    pid = _resolve_project(project_id)
+    conn = db.get_conn()
+    rows = conn.execute("SELECT * FROM classes WHERE project_id=? ORDER BY name",
+                        (pid,)).fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["n_annotations"] = conn.execute(
+            "SELECT COUNT(*) FROM annotations WHERE class_id=? AND status!='rejected'",
+            (r["id"],)).fetchone()[0]
+        out.append(d)
+    conn.close()
+    return out
 
 
 @app.post("/api/classes")
 def add_class(payload: ClassIn):
+    pid = _resolve_project(payload.project_id)
     conn = db.get_conn()
+    color = payload.color
+    if not color:
+        n = conn.execute("SELECT COUNT(*) FROM classes WHERE project_id=?", (pid,)).fetchone()[0]
+        color = db.pick_color(n)
     try:
         cur = conn.execute(
-            "INSERT INTO classes (name, coco_id) VALUES (?, ?)",
-            (payload.name, payload.coco_id),
+            "INSERT INTO classes (project_id, name, coco_id, color) VALUES (?, ?, ?, ?)",
+            (pid, payload.name, payload.coco_id, color),
         )
         conn.commit()
         cid = cur.lastrowid
     except Exception:
         conn.close()
-        raise HTTPException(400, "class exists or invalid")
+        raise HTTPException(400, "class exists in this project or invalid")
     row = conn.execute("SELECT * FROM classes WHERE id=?", (cid,)).fetchone()
     conn.close()
     return dict(row)
 
 
+@app.patch("/api/classes/{class_id}")
+def update_class(class_id: int, patch: ClassPatch):
+    sets, vals = [], []
+    if patch.name is not None: sets.append("name=?"); vals.append(patch.name)
+    if patch.color is not None: sets.append("color=?"); vals.append(patch.color)
+    if not sets:
+        raise HTTPException(400, "nothing to update")
+    vals.append(class_id)
+    conn = db.get_conn()
+    try:
+        conn.execute(f"UPDATE classes SET {', '.join(sets)} WHERE id=?", vals)
+        conn.commit()
+    except Exception:
+        conn.close()
+        raise HTTPException(400, "name already exists in this project")
+    row = conn.execute("SELECT * FROM classes WHERE id=?", (class_id,)).fetchone()
+    conn.close()
+    if not row:
+        raise HTTPException(404, "no such class")
+    return dict(row)
+
+
+@app.delete("/api/classes/{class_id}")
+def delete_class(class_id: int):
+    conn = db.get_conn()
+    conn.execute("DELETE FROM classes WHERE id=?", (class_id,))
+    conn.commit()
+    conn.close()
+    return {"deleted": class_id}
+
+
 # ---------------- Images ----------------
 @app.post("/api/images")
 async def upload_image(file: UploadFile = File(...),
-                       source: str = "upload", split: str = "pool"):
+                       source: str = "upload", split: str = "pool",
+                       project_id: int | None = None):
+    pid = _resolve_project(project_id)
     raw = await file.read()
     try:
         img = Image.open(io.BytesIO(raw))
@@ -103,9 +222,9 @@ async def upload_image(file: UploadFile = File(...),
 
     conn = db.get_conn()
     cur = conn.execute(
-        "INSERT INTO images (filename, width, height, source, split, created_at)"
-        " VALUES (?,?,?,?,?,?)",
-        (file.filename, w, h, source, split, db.now()),
+        "INSERT INTO images (project_id, filename, width, height, source, split, created_at)"
+        " VALUES (?,?,?,?,?,?,?)",
+        (pid, file.filename, w, h, source, split, db.now()),
     )
     conn.commit()
     image_id = cur.lastrowid
@@ -125,13 +244,15 @@ async def upload_image(file: UploadFile = File(...),
 
 
 @app.get("/api/images")
-def list_images(split: str | None = None):
+def list_images(split: str | None = None, project_id: int | None = None):
+    pid = _resolve_project(project_id)
     conn = db.get_conn()
     if split:
-        rows = conn.execute("SELECT * FROM images WHERE split=? ORDER BY id",
-                            (split,)).fetchall()
+        rows = conn.execute("SELECT * FROM images WHERE project_id=? AND split=? ORDER BY id",
+                            (pid, split)).fetchall()
     else:
-        rows = conn.execute("SELECT * FROM images ORDER BY id").fetchall()
+        rows = conn.execute("SELECT * FROM images WHERE project_id=? ORDER BY id",
+                            (pid,)).fetchall()
     # attach annotation counts so the UI can show progress
     out = []
     for r in rows:
@@ -244,17 +365,36 @@ def _image_bytes(row):
     return path.read_bytes()
 
 
-def _class_id_by_name(name: str):
+def _class_id_by_name(name: str, project_id: int):
     conn = db.get_conn()
-    row = conn.execute("SELECT id FROM classes WHERE name=?", (name,)).fetchone()
+    row = conn.execute("SELECT id FROM classes WHERE project_id=? AND name=?",
+                       (project_id, name)).fetchone()
     conn.close()
     return row["id"] if row else None
 
 
+def _project_of_image(row) -> int:
+    return row["project_id"]
+
+
+def _class_names(project_id: int) -> list[str]:
+    conn = db.get_conn()
+    rows = conn.execute("SELECT name FROM classes WHERE project_id=? ORDER BY name",
+                        (project_id,)).fetchall()
+    conn.close()
+    return [r["name"] for r in rows]
+
+
+@app.get("/api/templates")
+def list_templates():
+    """Optional starter label sets offered when creating a project."""
+    return _load_templates()
+
+
 @app.get("/api/presets")
 def list_presets():
-    """Use-case templates for the 'new project' gallery."""
-    return _load_presets()
+    """Backwards-compatible alias for /api/templates."""
+    return _load_templates()
 
 
 @app.get("/api/model/health")
@@ -282,6 +422,7 @@ def detect_proposals(image_id: int, conf: float = 0.5, model: str = "coco"):
     so provenance (manual vs AI vs edited) is tracked for the effort analysis.
     """
     row = _image_row(image_id)
+    pid = _project_of_image(row)
     try:
         proposals = assist_client.detect(_image_bytes(row), row["filename"], conf, model)
     except assist_client.ModelUnavailable as e:
@@ -291,7 +432,7 @@ def detect_proposals(image_id: int, conf: float = 0.5, model: str = "coco"):
     created, skipped = [], []
     t = db.now()
     for p in proposals:
-        cid = _class_id_by_name(p["label"])
+        cid = _class_id_by_name(p["label"], pid)
         if cid is None:
             skipped.append(p["label"])
             continue
@@ -310,13 +451,58 @@ def detect_proposals(image_id: int, conf: float = 0.5, model: str = "coco"):
     return {"created": created, "skipped_unknown_classes": sorted(set(skipped))}
 
 
+@app.post("/api/images/{image_id}/detect_open")
+def detect_open_vocab(image_id: int, conf: float = 0.3):
+    """Open-vocabulary pre-annotation (GroundingDINO).
+
+    The project's own labels are handed to the model as text prompts, so it
+    proposes boxes for *these* classes on *any* image domain, with no training
+    and no fixed vocabulary. This is what lets AI assistance generalise to new
+    image types and new, user-defined classes.
+    """
+    row = _image_row(image_id)
+    pid = _project_of_image(row)
+    labels = _class_names(pid)
+    if not labels:
+        raise HTTPException(400, "add at least one label to this project first")
+    try:
+        proposals = assist_client.detect_open(_image_bytes(row), row["filename"], labels, conf)
+    except assist_client.ModelUnavailable as e:
+        raise HTTPException(503, f"model service unavailable: {e}")
+
+    conn = db.get_conn()
+    created, skipped = [], []
+    t = db.now()
+    for p in proposals:
+        cid = _class_id_by_name(p["label"], pid)
+        if cid is None:
+            skipped.append(p["label"])
+            continue
+        cur = conn.execute(
+            "INSERT INTO annotations (image_id, class_id, bbox, segmentation,"
+            " source, confidence, status, round, created_at, updated_at)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (image_id, cid, json.dumps(p["bbox"]), None,
+             "proposal", p["score"], "proposed", 0, t, t),
+        )
+        row2 = conn.execute("SELECT * FROM annotations WHERE id=?",
+                            (cur.lastrowid,)).fetchone()
+        created.append(db.parse_json_fields(dict(row2), ["bbox", "segmentation"]))
+    conn.commit()
+    conn.close()
+    return {"created": created, "skipped_unknown_classes": sorted(set(skipped)),
+            "prompted_labels": labels}
+
+
 @app.post("/api/queue")
-def review_queue(model: str = "coco"):
+def review_queue(model: str = "coco", project_id: int | None = None):
     """Active learning in the product: score every image by the detector's
     uncertainty (1 - mean of its top-3 box scores) and return image ids ordered
     most-uncertain first, so the user labels the most informative images first."""
+    pid = _resolve_project(project_id)
     conn = db.get_conn()
-    imgs = db.rows_to_dicts(conn.execute("SELECT * FROM images ORDER BY id").fetchall())
+    imgs = db.rows_to_dicts(conn.execute(
+        "SELECT * FROM images WHERE project_id=? ORDER BY id", (pid,)).fetchall())
     conn.close()
     scored = []
     for im in imgs:
@@ -459,27 +645,31 @@ def stats():
 
 
 # ---------------- Export ----------------
-def _gather():
+def _gather(project_id: int):
     conn = db.get_conn()
-    images = db.rows_to_dicts(conn.execute("SELECT * FROM images").fetchall())
-    classes = db.rows_to_dicts(conn.execute("SELECT * FROM classes").fetchall())
+    images = db.rows_to_dicts(conn.execute(
+        "SELECT * FROM images WHERE project_id=?", (project_id,)).fetchall())
+    classes = db.rows_to_dicts(conn.execute(
+        "SELECT * FROM classes WHERE project_id=?", (project_id,)).fetchall())
+    img_ids = {im["id"] for im in images}
     anns = [
         db.parse_json_fields(dict(r), ["bbox", "segmentation"])
         for r in conn.execute("SELECT * FROM annotations").fetchall()
+        if r["image_id"] in img_ids
     ]
     conn.close()
     return images, anns, classes
 
 
 @app.get("/api/export/coco")
-def export_coco():
-    images, anns, classes = _gather()
+def export_coco(project_id: int | None = None):
+    images, anns, classes = _gather(_resolve_project(project_id))
     return JSONResponse(build_coco(images, anns, classes))
 
 
 @app.get("/api/export/yolo")
-def export_yolo(segmentation: bool = Query(False)):
-    images, anns, classes = _gather()
+def export_yolo(segmentation: bool = Query(False), project_id: int | None = None):
+    images, anns, classes = _gather(_resolve_project(project_id))
     files = build_yolo(images, anns, classes, segmentation=segmentation)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
@@ -501,6 +691,11 @@ def landing():
 @app.get("/app", response_class=HTMLResponse)
 def annotator():
     return (BASE / "static" / "app.html").read_text()
+
+
+@app.get("/projects", response_class=HTMLResponse)
+def projects_page():
+    return (BASE / "static" / "projects.html").read_text()
 
 
 @app.get("/metrics", response_class=HTMLResponse)

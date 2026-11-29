@@ -22,8 +22,13 @@
       <span class="word">Markr</span>
     </a>
     <div class="status">
+      <a class="seg" href="projects" style="color:#cbd5e1">Projects</a>
       <a class="seg" href="metrics" style="color:#cbd5e1">Metrics</a>
-      <span class="seg" id="preset-seg" style="display:none">project&nbsp;<b id="preset-name"></b></span>
+      <span class="seg" id="project-seg">project&nbsp;
+        <select id="project-select" title="Switch project"></select>
+        <button id="project-new" class="btn mini btn-ghost" title="New project">＋</button>
+        <button id="project-rename" class="btn mini btn-ghost" title="Rename this project">✎</button>
+      </span>
       <span class="seg"><span id="model-dot" class="dot"></span><span id="assist-note">checking model…</span></span>
       <span class="seg">mode&nbsp;
         <select id="mode">
@@ -53,6 +58,7 @@
     <main class="panel" style="display:flex;flex-direction:column;background:transparent;overflow:hidden">
       <div class="toolbar">
         <label class="seg" style="color:var(--ink-2)">class&nbsp;
+          <span id="class-chip" class="class-chip" title="current class colour"></span>
           <select id="class-select"></select>
         </label>
         <span class="sep"></span>
@@ -94,7 +100,25 @@
     <aside class="panel right">
       <div class="panel-pad">
         <section>
+          <h2>Labels</h2>
+          <div class="label-add">
+            <input id="label-input" type="text" placeholder="Add a label (e.g. lesion)…" autocomplete="off">
+            <button id="label-add" class="btn btn-primary mini">Add</button>
+          </div>
+          <ul id="label-list" class="ann-list"></ul>
+          <p class="muted" style="margin-top:6px">Your labels, your project. Used for
+            drawing, open-vocab pre-annotation, and export.</p>
+        </section>
+
+        <section>
           <h2>Annotations</h2>
+          <div id="ann-controls" class="ann-controls" style="display:none">
+            <label class="chk"><input type="checkbox" id="filter-proposed"> proposals only</label>
+            <span id="bulk-actions" style="display:none">
+              <button id="accept-all" class="btn mini">Accept all</button>
+              <button id="reject-all" class="btn mini btn-ghost">Reject all</button>
+            </span>
+          </div>
           <ul id="ann-list" class="ann-list"></ul>
         </section>
 
@@ -141,9 +165,9 @@
         <section>
           <h2>Export</h2>
           <div class="stack">
-            <a href="api/export/coco" download="annotations_coco.json"><button class="btn block">COCO JSON (boxes + masks)</button></a>
-            <a href="api/export/yolo?segmentation=false" download><button class="btn block">YOLO — boxes</button></a>
-            <a href="api/export/yolo?segmentation=true" download><button class="btn block">YOLO — masks</button></a>
+            <a id="exp-coco" href="api/export/coco" download="annotations_coco.json"><button class="btn block">COCO JSON (boxes + masks)</button></a>
+            <a id="exp-yolo-box" href="api/export/yolo?segmentation=false" download><button class="btn block">YOLO — boxes</button></a>
+            <a id="exp-yolo-mask" href="api/export/yolo?segmentation=true" download><button class="btn block">YOLO — masks</button></a>
           </div>
         </section>
       </div>

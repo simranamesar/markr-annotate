@@ -5,6 +5,11 @@
 // assist controls disable and manual annotation keeps working.
 
 const API = "";
+// Which project this annotator session is scoped to (null => the default
+// project). Everything the user sees — labels, images, exports — belongs to it.
+const PROJECT = new URLSearchParams(location.search).get("project");
+function pq(sep) { return PROJECT ? `${sep}project_id=${PROJECT}` : ""; }
+
 const canvas = document.getElementById("canvas");
 const ctx = canvas.getContext("2d");
 
@@ -17,22 +22,39 @@ let embedState = { imageId: null, pending: false };   // SAM embedding per image
 let smart = null;                                       // active click-to-mask session
 let effort = { open: null, clicks: 0, mode: "manual" };
 let currentModel = "coco";                              // active detector (model selector)
-let currentPreset = null;                               // use-case preset, if any
 let imageOrder = [];                                    // image ids in filmstrip order
 let queueOrder = null;                                  // active-learning ordering, if applied
+let flashId = null, flashUntil = 0;                     // transient highlight on list click
 
 const palette = ["#2563eb","#dc2626","#16a34a","#d97706","#7c3aed","#0891b2",
   "#db2777","#65a30d","#ea580c","#4f46e5","#0d9488","#be123c"];
 
 async function init() {
-  classes = await (await fetch(`api/classes`)).json();
-  classes.forEach((c, i) => { classColors[c.id] = palette[i % palette.length]; });
+  await loadProject();                // topbar name + export links for this project
+  await loadClasses();                // the project's user-defined label set
   const sel = document.getElementById("class-select");
-  sel.onchange = () => (currentClassId = parseInt(sel.value));
-  buildClassSelect();                 // fills options (filtered by preset if any)
+  sel.onchange = () => { currentClassId = parseInt(sel.value); updateClassChip(); };
 
   document.getElementById("model-select").onchange =
     e => { currentModel = e.target.value; };
+
+  // project switcher
+  document.getElementById("project-select").onchange = e => {
+    location.href = "app?project=" + encodeURIComponent(e.target.value);
+  };
+  document.getElementById("project-new").onclick = newProject;
+  document.getElementById("project-rename").onclick = renameProject;
+
+  // label management (add / remove / rename / recolour your own labels)
+  document.getElementById("label-add").onclick = addLabel;
+  document.getElementById("label-input").addEventListener("keydown", e => {
+    if (e.key === "Enter") { e.preventDefault(); addLabel(); }
+  });
+
+  // annotation power tools
+  document.getElementById("filter-proposed").onchange = renderAnnList;
+  document.getElementById("accept-all").onclick = acceptAll;
+  document.getElementById("reject-all").onclick = rejectAll;
 
   document.querySelectorAll(".tool").forEach(b => {
     b.onclick = () => selectTool(b.dataset.tool);
@@ -55,14 +77,10 @@ async function init() {
   window.addEventListener("keydown", onKey);
 
   // study-mode controls
-  const scls = document.getElementById("study-class");
-  classes.forEach(c => { const o = document.createElement("option");
-    o.value = c.id; o.textContent = c.name; scls.appendChild(o); });
   document.getElementById("study-build").onclick = buildStudy;
   document.getElementById("study-next").onclick = studyNext;
   document.getElementById("study-stop").onclick = stopStudy;
 
-  await applyPreset();                // reads ?preset= and configures the project
   await checkModel();
   await loadModels();
   await loadImages();
@@ -70,53 +88,200 @@ async function init() {
   setInterval(() => { if (image) redraw(); }, 1000);  // live timer
 }
 
-// ---------------- use-case presets + model selector ----------------
-function buildClassSelect() {
-  const sel = document.getElementById("class-select");
-  const allow = currentPreset && currentPreset.classes && currentPreset.classes.length
-    ? new Set(currentPreset.classes) : null;
-  const list = allow ? classes.filter(c => allow.has(c.name)) : classes;
-  sel.innerHTML = "";
-  list.forEach(c => {
-    const o = document.createElement("option");
-    o.value = c.id; o.textContent = c.name;
-    sel.appendChild(o);
-  });
-  currentClassId = list.length ? list[0].id : null;
+// ---------------- project + labels ----------------
+let currentProject = null;
+
+async function loadProject() {
+  try {
+    const projects = await (await fetch("api/projects")).json();
+    const p = PROJECT ? projects.find(x => String(x.id) === String(PROJECT)) : projects[0];
+    currentProject = p || null;
+    const sel = document.getElementById("project-select");
+    if (sel) {
+      sel.innerHTML = "";
+      projects.forEach(x => {
+        const o = document.createElement("option");
+        o.value = x.id; o.textContent = x.name;
+        if (p && x.id === p.id) o.selected = true;
+        sel.appendChild(o);
+      });
+    }
+    if (p) selectTool(p.task === "segment" ? "smart" : "box");
+  } catch { /* fall back to a nameless default project */ }
+  // make the export links carry this project
+  const map = { "exp-coco": "api/export/coco", "exp-yolo-box": "api/export/yolo?segmentation=false",
+                "exp-yolo-mask": "api/export/yolo?segmentation=true" };
+  for (const [id, base] of Object.entries(map)) {
+    const a = document.getElementById(id);
+    if (a) a.href = base + (PROJECT ? (base.includes("?") ? "&" : "?") + `project_id=${PROJECT}` : "");
+  }
 }
 
-async function applyPreset() {
-  const id = new URLSearchParams(location.search).get("preset");
-  if (!id) return;
+async function newProject() {
+  const name = (prompt("Name the new project:", "") || "").trim();
+  if (!name) return;
+  const r = await fetch("api/projects", { method: "POST",
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
+  const p = await r.json();
+  location.href = "app?project=" + encodeURIComponent(p.id);
+}
+
+async function renameProject() {
+  if (!currentProject) return;
+  const name = (prompt("Rename project:", currentProject.name) || "").trim();
+  if (!name || name === currentProject.name) return;
+  const pid = currentProject.id;
+  const r = await fetch(`api/projects/${pid}`, { method: "PATCH",
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
+  if (!r.ok) { toast("Rename failed", "err"); return; }
+  currentProject.name = name;
+  const opt = [...document.getElementById("project-select").options].find(o => o.value == pid);
+  if (opt) opt.textContent = name;
+  toast("Project renamed", "ok");
+}
+
+async function loadClasses() {
+  classes = await (await fetch(`api/classes${pq("?")}`)).json();
+  classes.forEach((c, i) => { classColors[c.id] = c.color || palette[i % palette.length]; });
+  renderClasses();
+}
+
+function updateClassChip() {
+  const chip = document.getElementById("class-chip");
+  if (chip) chip.style.background = currentClassId != null ? (classColors[currentClassId] || "#999") : "transparent";
+}
+
+// Refresh the per-label annotation counts without rebuilding the list (so an
+// open colour picker isn't disturbed). Project-wide counts come from the server.
+async function refreshLabelCounts() {
   try {
-    const presets = await (await fetch("api/presets")).json();
-    const p = presets.find(x => x.id === id);
-    if (!p) return;
-    currentPreset = p;
-    currentModel = p.detector || "coco";
-    buildClassSelect();
-    // default tool from the task
-    selectTool(p.task === "segment" ? "smart" : "box");
-    const seg = document.getElementById("preset-seg");
-    const nm = document.getElementById("preset-name");
-    if (seg && nm) { nm.textContent = p.name; seg.style.display = ""; }
-    setHint(`${p.name}: ${p.description}`);
-  } catch { /* presets unavailable → plain annotator */ }
+    const fresh = await (await fetch(`api/classes${pq("?")}`)).json();
+    const by = new Map(fresh.map(c => [c.id, c.n_annotations || 0]));
+    classes.forEach(c => { c.n_annotations = by.get(c.id) ?? c.n_annotations; });
+    document.querySelectorAll("#label-list .label-count").forEach(el => {
+      if (by.has(+el.dataset.cid)) el.textContent = by.get(+el.dataset.cid);
+    });
+  } catch { /* counts stay as-is */ }
+}
+
+function renderClasses() {
+  // class picker on the toolbar
+  const sel = document.getElementById("class-select");
+  const keep = currentClassId;
+  sel.innerHTML = "";
+  classes.forEach(c => {
+    const o = document.createElement("option");
+    o.value = c.id; o.textContent = c.name; sel.appendChild(o);
+  });
+  currentClassId = classes.some(c => c.id === keep) ? keep
+                   : (classes.length ? classes[0].id : null);
+  if (currentClassId != null) sel.value = currentClassId;
+  updateClassChip();
+
+  // study target picker
+  const scls = document.getElementById("study-class");
+  if (scls) { scls.innerHTML = "";
+    classes.forEach(c => { const o = document.createElement("option");
+      o.value = c.id; o.textContent = c.name; scls.appendChild(o); }); }
+
+  // editable label list: colour swatch (click to recolour), name (click to
+  // rename), per-label annotation count, delete.
+  const ul = document.getElementById("label-list");
+  if (ul) {
+    ul.innerHTML = "";
+    if (!classes.length) {
+      const li = document.createElement("li");
+      li.className = "ann-empty"; li.textContent = "No labels yet — add your own above.";
+      ul.appendChild(li);
+    }
+    classes.forEach((c, i) => {
+      const li = document.createElement("li");
+      const left = document.createElement("span"); left.className = "label-row";
+      const color = document.createElement("input");
+      color.type = "color"; color.value = classColors[c.id] || "#2563eb";
+      color.className = "label-color"; color.title = "change colour";
+      color.oninput = () => recolorLabel(c, color.value);
+      const key = i < 9 ? `<span class="keyhint">${i + 1}</span>` : "";
+      const name = document.createElement("span");
+      name.className = "label-name"; name.title = "click to rename";
+      name.innerHTML = `${c.name} ${key}`;
+      name.onclick = () => renameLabel(c);
+      const cnt = document.createElement("span");
+      cnt.className = "label-count"; cnt.dataset.cid = c.id;
+      cnt.textContent = c.n_annotations || 0;
+      cnt.title = "annotations using this label";
+      left.appendChild(color); left.appendChild(name);
+      const del = document.createElement("button");
+      del.textContent = "✕"; del.title = "remove label"; del.className = "btn mini btn-ghost";
+      del.onclick = () => removeLabel(c);
+      const right = document.createElement("span"); right.className = "label-right";
+      right.appendChild(cnt); right.appendChild(del);
+      li.appendChild(left); li.appendChild(right);
+      ul.appendChild(li);
+    });
+  }
+}
+
+async function recolorLabel(c, color) {
+  classColors[c.id] = color;           // optimistic: redraw immediately
+  updateClassChip(); redraw(); renderAnnList();
+  await fetch(`api/classes/${c.id}`, { method: "PATCH",
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify({ color }) });
+}
+
+async function renameLabel(c) {
+  const name = (prompt("Rename label:", c.name) || "").trim();
+  if (!name || name === c.name) return;
+  const r = await fetch(`api/classes/${c.id}`, { method: "PATCH",
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
+  if (!r.ok) { toast("Rename failed (name may already exist)", "err"); return; }
+  await loadClasses();
+  if (image) { annotations = await (await fetch(`api/images/${image.id}/annotations`)).json();
+    redraw(); renderAnnList(); }
+}
+
+async function addLabel() {
+  const inp = document.getElementById("label-input");
+  const name = inp.value.trim();
+  if (!name) return;
+  const body = { name }; if (PROJECT) body.project_id = parseInt(PROJECT);
+  const r = await fetch("api/classes", { method: "POST",
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok) { toast("Could not add label (maybe a duplicate)", "err"); return; }
+  inp.value = "";
+  await loadClasses();
+  toast(`Label “${name}” added`, "ok");
+}
+
+async function removeLabel(c) {
+  if (c.n_annotations && !confirm(
+      `Delete label “${c.name}”? ${c.n_annotations} annotation(s) use it and will be removed.`))
+    return;
+  await fetch(`api/classes/${c.id}`, { method: "DELETE" });
+  await loadClasses();
+  if (image) { annotations = await (await fetch(`api/images/${image.id}/annotations`)).json();
+    redraw(); renderAnnList(); refreshCount(); refreshLabelCounts(); }
 }
 
 async function loadModels() {
   try {
     const data = await (await fetch("api/models")).json();
     const sel = document.getElementById("model-select");
-    const dets = data.detectors && data.detectors.length ? data.detectors : ["coco"];
+    const dets = (data.detectors && data.detectors.length ? data.detectors : ["coco"]).slice();
     sel.innerHTML = "";
+    // Open-vocabulary first: proposes boxes for THIS project's own labels on any
+    // image, zero-shot. The clearest "generalises to new classes" option.
+    if (data.open_vocab) {
+      const o = document.createElement("option");
+      o.value = "open_vocab"; o.textContent = "open-vocab (your labels)";
+      sel.appendChild(o);
+    }
     dets.forEach(n => {
       const o = document.createElement("option");
-      o.value = n; o.textContent = n;
-      sel.appendChild(o);
+      o.value = n; o.textContent = n; sel.appendChild(o);
     });
-    if (dets.includes(currentModel)) sel.value = currentModel;
-    else { currentModel = sel.value; }
+    currentModel = data.open_vocab ? "open_vocab" : sel.value;
+    sel.value = currentModel;
   } catch { /* keep default coco */ }
 }
 
@@ -130,7 +295,7 @@ async function loadStudy(participant = "p1") {
   renderStudy();
 }
 async function buildStudy() {
-  const imgs = await (await fetch(`api/images`)).json();
+  const imgs = await (await fetch(`api/images${pq("?")}`)).json();
   if (!imgs.length) { toast("Upload images first.", "err"); return; }
   const body = { image_ids: imgs.map(i => i.id),
     class_id: parseInt(document.getElementById("study-class").value),
@@ -162,7 +327,7 @@ async function studyNext() {
 }
 async function gotoStudyImage() {
   const item = study.items[study.cursor];
-  const imgs = await (await fetch(`api/images`)).json();
+  const imgs = await (await fetch(`api/images${pq("?")}`)).json();
   const im = imgs.find(i => i.id === item.image_id);
   if (im) { await openImage(im); applyStudyItem(item); }
 }
@@ -213,14 +378,14 @@ async function checkModel() {
 async function handleUpload(e) {
   for (const file of e.target.files) {
     const fd = new FormData(); fd.append("file", file);
-    await fetch(`api/images`, { method: "POST", body: fd });
+    await fetch(`api/images${pq("?")}`, { method: "POST", body: fd });
   }
   e.target.value = "";
   await loadImages();
 }
 
 async function loadImages() {
-  let imgs = await (await fetch(`api/images`)).json();
+  let imgs = await (await fetch(`api/images${pq("?")}`)).json();
   if (queueOrder) {                        // active-learning ordering
     const rank = new Map(queueOrder.map((id, i) => [id, i]));
     imgs.sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9));
@@ -230,10 +395,17 @@ async function loadImages() {
   ul.innerHTML = "";
   imgs.forEach(im => {
     const li = document.createElement("li");
-    li.textContent = `#${im.id}`;
+    li.className = "thumb-item"; li.dataset.id = im.id;
+    const t = document.createElement("img");
+    t.className = "thumb"; t.loading = "lazy"; t.alt = `image ${im.id}`;
+    t.src = `api/images/${im.id}/file`;
+    const meta = document.createElement("span"); meta.className = "thumb-meta";
+    meta.textContent = `#${im.id}`;
     const b = document.createElement("span");
     b.className = "count"; b.textContent = im.n_annotations;
-    li.appendChild(b);
+    if (!im.n_annotations) b.classList.add("zero");
+    meta.appendChild(b);
+    li.appendChild(t); li.appendChild(meta);
     li.onclick = () => openImage(im);
     if (image && im.id === image.id) li.classList.add("active");
     ul.appendChild(li);
@@ -266,7 +438,7 @@ async function openImage(im) {
 
 function updateActiveImage() {
   document.querySelectorAll("#image-list li").forEach(li =>
-    li.classList.toggle("active", li.textContent.startsWith(`#${image.id}`)));
+    li.classList.toggle("active", li.dataset.id == image.id));
 }
 
 // ---------------- geometry helpers ----------------
@@ -313,6 +485,14 @@ function onUp(e) {
   }
 }
 function onDblClick() { if (draft && tool === "polygon") finishPolygon(); }
+
+function selectClassByIndex(i) {
+  if (i < 0 || i >= classes.length) return;
+  currentClassId = classes[i].id;
+  document.getElementById("class-select").value = currentClassId;
+  updateClassChip();
+  toast(`class: ${classes[i].name}`);
+}
 function onKey(e) {
   if (e.key === "Enter") {
     if (draft && tool === "polygon") finishPolygon();
@@ -326,6 +506,7 @@ function onKey(e) {
   else if (e.key === "p") selectTool("polygon");
   else if (e.key === "m" && modelOK) selectTool("smart");
   else if (e.key === "a" && modelOK) preAnnotate();
+  else if (e.key >= "1" && e.key <= "9") selectClassByIndex(parseInt(e.key) - 1);
   else if (e.key === "ArrowRight") nextImage(1);
   else if (e.key === "ArrowLeft") nextImage(-1);
   else if ((e.key === "Delete" || e.key === "Backspace") && selectedId != null) {
@@ -343,14 +524,19 @@ function finishPolygon() {
 // ---------------- AI: detector pre-annotation ----------------
 async function preAnnotate() {
   if (!image || !modelOK) return;
+  if (currentModel === "open_vocab" && !classes.length) {
+    toast("Add at least one label first — open-vocab proposes boxes for your labels.", "err");
+    return;
+  }
   const btn = document.getElementById("preannotate");
   btn.disabled = true; btn.textContent = "Detecting…";
   const t0 = performance.now();
   try {
     const conf = parseFloat(document.getElementById("conf").value);
-    const res = await fetch(
-      `api/images/${image.id}/detect?conf=${conf}&model=${encodeURIComponent(currentModel)}`,
-      { method: "POST" });
+    const url = currentModel === "open_vocab"
+      ? `api/images/${image.id}/detect_open?conf=${conf}`
+      : `api/images/${image.id}/detect?conf=${conf}&model=${encodeURIComponent(currentModel)}`;
+    const res = await fetch(url, { method: "POST" });
     if (!res.ok) throw new Error(await res.text());
     const data = await res.json();
     logEvent({ image_id: image.id, type: "preannotate", mode: "assisted",
@@ -358,7 +544,7 @@ async function preAnnotate() {
                meta: { created: data.created.length,
                        skipped: data.skipped_unknown_classes } });
     annotations = await (await fetch(`api/images/${image.id}/annotations`)).json();
-    redraw(); renderAnnList(); refreshCount();
+    redraw(); renderAnnList(); refreshCount(); refreshLabelCounts();
   } catch (err) {
     toast("Pre-annotation failed: " + err.message, "err");
   } finally {
@@ -373,7 +559,7 @@ async function reviewQueue() {
   const btn = document.getElementById("queue-btn");
   btn.disabled = true; btn.textContent = "Scoring…";
   try {
-    const r = await fetch(`api/queue?model=${encodeURIComponent(currentModel)}`, { method: "POST" });
+    const r = await fetch(`api/queue?model=${encodeURIComponent(currentModel)}${pq("&")}`, { method: "POST" });
     if (!r.ok) throw new Error(await r.text());
     const { queue } = await r.json();
     queueOrder = queue.map(q => q.image_id);
@@ -391,7 +577,7 @@ function nextImage(dir) {
   const i = imageOrder.indexOf(image.id);
   const j = i + dir;
   if (j < 0 || j >= imageOrder.length) return;
-  fetch(`api/images`).then(r => r.json()).then(imgs => {
+  fetch(`api/images${pq("?")}`).then(r => r.json()).then(imgs => {
     const im = imgs.find(x => x.id === imageOrder[j]);
     if (im) openImage(im);
   });
@@ -417,7 +603,10 @@ async function ensureEmbedded() {
 }
 
 async function onSmartClick(x, y, e) {
-  if (!modelOK || currentClassId == null) return;
+  if (!modelOK) {
+    toast("AI mask needs the model service — run “make dev-model”", "err"); return; }
+  if (currentClassId == null) {
+    toast("Add and select a label first, then click the object", "err"); return; }
   if (!smart || smart.imageId !== image.id)
     smart = { imageId: image.id, points: [], labels: [], preview: null };
   const positive = !(e.shiftKey || e.button === 2);  // shift/right-click = negative
@@ -476,7 +665,13 @@ function toast(msg, kind) {
 function drawAnnotation(a, selected) {
   const color = classColors[a.class_id] || "#2563eb";
   const proposed = a.status === "proposed";
-  ctx.lineWidth = selected ? 3 : 2;
+  const flashing = a.id === flashId && performance.now() < flashUntil;
+  if (flashing) {   // halo pulse behind the shape when focused from the list
+    const [fx, fy, fw, fh] = a.bbox;
+    ctx.save(); ctx.strokeStyle = "#111827"; ctx.lineWidth = 5; ctx.globalAlpha = 0.5;
+    ctx.strokeRect(fx - 3, fy - 3, fw + 6, fh + 6); ctx.restore();
+  }
+  ctx.lineWidth = (selected || flashing) ? 3 : 2;
   ctx.strokeStyle = color;
   ctx.fillStyle = color + (proposed ? "11" : "22");
   if (proposed) ctx.setLineDash([6, 4]);
@@ -542,10 +737,10 @@ async function saveAnnotation(bbox, segmentation, source) {
   annotations.push(ann);
   logEvent({ image_id: image.id, annotation_id: ann.id, type: "create",
              mode: effort.mode, vertices: segmentation ? segmentation[0].length/2 : 0 });
-  redraw(); renderAnnList(); refreshCount();
+  redraw(); renderAnnList(); refreshCount(); refreshLabelCounts();
 }
 
-async function acceptProposal(a) {
+async function acceptProposal(a, batch) {
   await fetch(`api/annotations/${a.id}`, {
     method: "PUT", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ class_id: a.class_id, bbox: a.bbox,
@@ -553,14 +748,14 @@ async function acceptProposal(a) {
       confidence: a.confidence }) });
   a.status = "confirmed";
   logEvent({ image_id: image.id, annotation_id: a.id, type: "accept", mode: "assisted" });
-  redraw(); renderAnnList(); refreshCount();
+  if (!batch) { redraw(); renderAnnList(); refreshCount(); }
 }
 
-async function rejectProposal(a) {
+async function rejectProposal(a, batch) {
   await fetch(`api/annotations/${a.id}`, { method: "DELETE" });
   annotations = annotations.filter(x => x.id !== a.id);
   logEvent({ image_id: image.id, annotation_id: a.id, type: "reject", mode: "assisted" });
-  redraw(); renderAnnList(); refreshCount();
+  if (!batch) { redraw(); renderAnnList(); refreshCount(); }
 }
 
 async function undoLast() {
@@ -576,32 +771,46 @@ async function deleteAnnotationById(id) {
   if (selectedId === id) selectedId = null;
   logEvent({ image_id: image.id, annotation_id: id, type: "delete", mode: effort.mode });
   document.getElementById("delete-sel").disabled = selectedId == null;
-  redraw(); renderAnnList(); refreshCount();
+  redraw(); renderAnnList(); refreshCount(); refreshLabelCounts();
 }
 
 function renderAnnList() {
   const ul = document.getElementById("ann-list");
   ul.innerHTML = "";
-  if (!annotations.length) {
+  const proposedCount = annotations.filter(a => a.status === "proposed").length;
+
+  // controls: show the filter once there are annotations; bulk actions with proposals
+  const controls = document.getElementById("ann-controls");
+  const bulk = document.getElementById("bulk-actions");
+  if (controls) controls.style.display = annotations.length ? "" : "none";
+  if (bulk) bulk.style.display = proposedCount ? "" : "none";
+  const onlyProposed = document.getElementById("filter-proposed");
+  if (onlyProposed && !proposedCount) onlyProposed.checked = false;
+
+  let list = annotations;
+  if (onlyProposed && onlyProposed.checked) list = list.filter(a => a.status === "proposed");
+
+  if (!list.length) {
     const li = document.createElement("li");
     li.className = "ann-empty";
-    li.textContent = "No annotations yet.";
+    li.textContent = annotations.length ? "No annotations match the filter." : "No annotations yet.";
     ul.appendChild(li);
   }
-  annotations.forEach(a => {
+  list.forEach(a => {
     const li = document.createElement("li");
     const name = (classes.find(c => c.id === a.class_id) || {}).name || "?";
     const sw = `<span class="swatch" style="background:${classColors[a.class_id]}"></span>`;
     const kind = a.segmentation && a.segmentation.length ? "mask" : "box";
+    const conf = a.confidence != null ? ` <span class="muted">${(a.confidence*100).toFixed(0)}%</span>` : "";
     const left = document.createElement("span");
-    left.innerHTML = `${sw}${name} <span class="muted">${kind}</span>`;
+    left.innerHTML = `${sw}${name} <span class="muted">${kind}</span>${conf}`;
     li.appendChild(left);
     if (a.status === "proposed") {
       const box = document.createElement("span");
       const ok = document.createElement("button"); ok.textContent = "✓"; ok.title = "accept";
       ok.className = "btn mini"; ok.onclick = (e) => { e.stopPropagation(); acceptProposal(a); };
       const no = document.createElement("button"); no.textContent = "✕"; no.title = "reject";
-      no.className = "btn mini"; no.onclick = (e) => { e.stopPropagation(); rejectProposal(a); };
+      no.className = "btn mini btn-ghost"; no.onclick = (e) => { e.stopPropagation(); rejectProposal(a); };
       box.appendChild(ok); box.appendChild(no); li.appendChild(box);
     } else {
       const badge = document.createElement("span");
@@ -609,17 +818,38 @@ function renderAnnList() {
       li.appendChild(badge);
     }
     li.classList.toggle("selected", a.id === selectedId);
-    left.onclick = () => { selectedId = a.id;
-      document.getElementById("delete-sel").disabled = false; redraw(); renderAnnList(); };
+    left.onclick = () => focusAnnotation(a.id);
     ul.appendChild(li);
   });
 }
 
+function focusAnnotation(id) {
+  selectedId = id;
+  document.getElementById("delete-sel").disabled = false;
+  flashId = id; flashUntil = performance.now() + 900;   // brief highlight pulse
+  redraw(); renderAnnList();
+  setTimeout(() => { if (image) redraw(); }, 950);      // clear the pulse
+}
+
+async function acceptAll() {
+  const proposed = annotations.filter(a => a.status === "proposed");
+  for (const a of proposed) await acceptProposal(a, true);
+  redraw(); renderAnnList(); refreshCount(); refreshLabelCounts();
+  toast(`Accepted ${proposed.length} proposal(s)`, "ok");
+}
+async function rejectAll() {
+  const proposed = annotations.filter(a => a.status === "proposed");
+  if (proposed.length && !confirm(`Reject all ${proposed.length} proposal(s)?`)) return;
+  for (const a of proposed) await rejectProposal(a, true);
+  redraw(); renderAnnList(); refreshCount(); refreshLabelCounts();
+  toast(`Rejected ${proposed.length} proposal(s)`, "ok");
+}
+
 async function refreshCount() {
   const li = [...document.querySelectorAll("#image-list li")]
-    .find(x => x.textContent.startsWith(`#${image.id}`));
-  if (li) li.querySelector(".count").textContent =
-    annotations.filter(a => a.status !== "rejected").length;
+    .find(x => x.dataset.id == image.id);
+  if (li) { const n = annotations.filter(a => a.status !== "rejected").length;
+    const b = li.querySelector(".count"); b.textContent = n; b.classList.toggle("zero", !n); }
 }
 
 // ---------------- effort logging ----------------

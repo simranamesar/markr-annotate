@@ -23,6 +23,11 @@ DETECTOR_WEIGHTS = os.getenv("MARKR_DETECTOR_WEIGHTS", "")  # optional .pth for 
 # swap for slim-sam / MobileSAM-style repos on low-VRAM hardware.
 SAM_MODEL = os.getenv("MARKR_SAM_MODEL", "facebook/sam-vit-base")
 
+# Open-vocabulary detector (zero-shot boxes from text label prompts). This is
+# the assist that generalises to new domains and new, user-defined classes.
+# grounding-dino-tiny is CPU-friendly; swap to -base on a GPU for more accuracy.
+OPEN_VOCAB_MODEL = os.getenv("MARKR_OPENVOCAB_MODEL", "IDEA-Research/grounding-dino-tiny")
+
 # Where downloaded weights are cached. Only override the HF/torch cache when a
 # writable dir is explicitly given (Docker sets MARKR_WEIGHTS_DIR=/weights, a
 # mounted volume). On bare metal (Mac/datalab) leave it unset so HF/torch use

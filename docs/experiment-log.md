@@ -8,6 +8,61 @@ Deadline: 30 Nov 2026. Author: simranamesar.
 
 ---
 
+## 27 Nov — UI/UX round: colours, project management, power tools
+
+Added, all verified headless (Playwright, no console errors) and 8/8 tests green:
+- **Persisted class colours** — `classes.color` column + default palette; colour
+  picker per label (live recolour, optimistic redraw); colour used on canvas,
+  class picker chip, label list and annotation list. Stable across sessions/exports.
+- **Project management in-app** — topbar project switcher (＋ new / ✎ rename),
+  `PATCH /api/projects`, `PATCH /api/classes` (rename + recolour), and a
+  **project dashboard** (`/projects`) with per-project image/label/annotation
+  counts, a labeled-progress bar, quick COCO export, rename and delete.
+- **Label editing** — rename (click), recolour, delete-with-confirm, live
+  per-label annotation counts (`n_annotations` from the server).
+- **Annotation power tools** — "proposals only" filter, **Accept all / Reject
+  all**, click a list item to select + highlight-pulse the box on canvas,
+  confidence shown per proposal.
+- **Faster labelling** — number keys 1–9 pick a class; image **thumbnails** in
+  the left panel (replacing `#id` text) with annotation-count badges.
+
+## 27 Nov — Scope pivot: general-purpose platform (professor clarification)
+
+**What changed.** The professor clarified the tool must be a *general-purpose*
+annotation platform (Roboflow-like): any image domain, user-defined labels per
+project (not hard-coded), and AI assistance that generalises to new image types
+and new classes. Our build was already general in its core (DB-driven labels,
+any-image upload, COCO/YOLO export), but two things fell short and are now fixed.
+
+**Worked / done:**
+- **Removed all hard-coded labels.** `db.py` no longer seeds 27 COCO classes;
+  `presets.json` auto-injection deleted. Added a `projects` table; `classes` and
+  `images` are scoped by `project_id` (labels unique *within* a project). A fresh
+  project starts with an empty, user-owned vocabulary. Verified by tests
+  (`test_no_seed_classes`, `test_user_defined_labels_per_project`) — 8/8 green.
+- **Open-vocabulary assist (GroundingDINO)** — the "generalises to new classes"
+  requirement. New `model/app/open_vocab.py` + `/detect_open`; the backend feeds
+  the project's own labels as text prompts and maps detected phrases back to the
+  exact user label. `IDEA-Research/grounding-dino-tiny` default (CPU-friendly),
+  `-base` via `MARKR_OPENVOCAB_MODEL` on GPU. Pure-logic tests pass; real weight
+  download deferred to Mac/datalab (blocked in sandbox, like SAM).
+- **UI:** project create/resume on the landing (blank default + editable starter
+  templates); a Labels panel in the annotator to add/remove your own labels;
+  model selector surfaces "open-vocab (your labels)"; Pre-annotate branches to
+  `/detect_open`. Rendered + exercised headless (Playwright) — labels add via UI,
+  no console errors.
+
+**Reframing (nothing wasted):** the NEU-DET steel-defect fine-tune (0→0.777
+mAP@0.5) is now presented as the *case study* for the optional per-project
+fine-tuning tier, not the product's identity. All training/AL/comparison results
+still stand.
+
+**Why GroundingDINO over OWL-ViT:** stronger zero-shot on uncommon/descriptive
+labels (the exact new-domain case), and via HF `AutoModelForZeroShotObjectDetection`
+it wires up with the same effort as OWL-ViT and SAM.
+
+---
+
 ## Decisions (locked)
 
 | Date | Decision | Why |
@@ -62,10 +117,28 @@ and the official `sam2` package before relying on either.
 | 25 Nov | Download SAM weights from Hugging Face in sandbox | 403 Forbidden (huggingface.co) | sandbox network allowlist | same — runs on datalab; `/weights` volume caches after first pull |
 | 22 Nov | Store planning docs in the Claude project | write refused: project over size limit | project storage full | keep `docs/experiment-log.md`, plan, market research as repo/workspace files |
 
-## Results (first real run, 27 Nov)
+## Results — FULL DATA (27 Nov, 1800 images, 1440 train / 360 holdout)
 
-**NOTE:** this run used the pre-fix converter → only 239 images / 529 boxes (~13% of NEU-DET).
-Re-run on full ~1800 images expected to be higher. Numbers below are the first datapoint.
+**Headline — detector fine-tuning (12 epochs, best epoch 9):**
+| Round | Model | mAP@0.5 | mAP@0.5:0.95 |
+|---|---|---|---|
+| 0 | COCO-pretrained | 0.000 | 0.000 |
+| 1 | fine-tuned (best) | **0.777** | 0.415 |
+Training curve (mAP@0.5): 0.741@3, 0.772@6, 0.777@9, 0.772@12.
+
+**Model comparison (12 ep):** Faster R-CNN **0.775** / 0.420 (41.3M, 740s) vs RetinaNet **0.648** / 0.317 (36.5M, 680s) → Faster R-CNN default justified.
+
+**Active learning (seed 40, +40/round, 8 ep) — NEGATIVE result:** uncertainty UNDER-performs random.
+| n | 40 | 80 | 120 | 160 | 200 |
+|---|---|---|---|---|---|
+| random | 0.104 | 0.278 | 0.364 | 0.510 | 0.457 |
+| uncertainty | 0.094 | 0.185 | 0.269 | 0.280 | 0.331 |
+Interpretation: early confidence unreliable; uncertainty over-selects hard/redundant crops + skews class balance. Use uncertainty for the review queue (surface errors), random/stratified for seeding. Good honest finding for the report.
+
+Still to run (optional): SAM NoC/mIoU (needs mask GT, Severstal), effort study (study mode).
+
+---
+### Earlier subset run (239 images) — superseded by full-data above, kept for reference
 
 Detector fine-tuning (Faster R-CNN, 191 train / 48 holdout):
 | Round | Model | mAP@0.5 | mAP@0.5:0.95 |
@@ -115,7 +188,8 @@ Still to run: full-data re-train (re-run prepare_neu_det FIRST), SAM NoC/mIoU (S
 ## Open ideas / next
 - Fine-tune the detector on NEU-DET corrected labels (improve-loop round 1), re-run mAP.
 - Confidence-sorted review queue (annotate most-uncertain images first).
-- Grounding DINO text-prompt boxes (stretch).
+- ~~Grounding DINO text-prompt boxes (stretch).~~ **Done 27 Nov** — now the
+  default open-vocab assist (`/detect_open`).
 - Boundary metric for mask edge quality.
 
 ## Runtime verification done in the dev sandbox (CPU, no GPU)

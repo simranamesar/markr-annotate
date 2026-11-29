@@ -2,11 +2,15 @@
 
 *Mark it. Measure it. Export it.*
 
-A local web app for labeling images with bounding boxes and polygon masks,
-**manually or with AI assistance**, that **logs its own effort** so it can
-measure how much the assistance saves. Built for a solo ML practitioner or small
-lab building a detection/segmentation dataset — evaluated in depth on industrial
-surface defects, with a COCO baseline for contrast.
+A local, **general-purpose** web app for labeling images of any domain with
+bounding boxes and polygon masks, **manually or with AI assistance**, that
+**logs its own effort** so it can measure how much the assistance saves. You
+define your own labels per project (nothing is hard-coded), and the AI assist
+generalises to them: open-vocabulary detection proposes boxes for your labels on
+any image, SAM turns clicks into masks, and you can optionally fine-tune a
+project-specific detector. Built for a solo ML practitioner or small lab building
+a detection/segmentation dataset — with an in-depth fine-tuning case study on
+industrial surface defects.
 
 > Exam project for *AI Vision* (SRH Hochschule Heidelberg). The annotation UI,
 > data model, API, export, study mode and evaluation are written from scratch.
@@ -15,8 +19,13 @@ surface defects, with a COCO baseline for contrast.
 > API is used — every model is downloaded and run locally in our own code.
 
 ## What it does
+- **Your own labels, per project** — projects start empty; you create, rename and
+  delete labels in the UI (optionally pre-filled from an editable template).
 - **Manual annotation** — draw boxes and polygons, edit, undo, delete.
-- **AI pre-annotation** — a detector proposes boxes you accept, edit or reject.
+- **Open-vocabulary pre-annotation** — your labels are sent to GroundingDINO as
+  text prompts, so it proposes boxes for *your* classes on *any* image, zero-shot.
+- **AI pre-annotation (fine-tuned)** — load a project-specific detector and it
+  proposes boxes you accept, edit or reject.
 - **SAM click-to-mask** — click an object, get a mask; the image embedding is
   computed once and cached so each click only runs the light decoder.
 - **Effort logging** — time, clicks and review actions per image, per mode.
@@ -31,9 +40,10 @@ Browser (landing /  +  annotator /app, vanilla JS + canvas)
 api service (FastAPI)  ──  SQLite + images on disk  (./data volume)
    │  HTTP
 model service (FastAPI + PyTorch, GPU/CPU)
-   ├─ /detect   image            → box proposals (torchvision Faster R-CNN)
-   ├─ /embed    image            → cache SAM image embedding
-   ├─ /segment  image_id+clicks  → mask polygon (SAM via Hugging Face)
+   ├─ /detect_open image, labels → zero-shot boxes for your labels (GroundingDINO)
+   ├─ /detect      image, model  → box proposals (torchvision Faster R-CNN / fine-tuned)
+   ├─ /embed       image         → cache SAM image embedding
+   ├─ /segment     image_id+clicks → mask polygon (SAM via Hugging Face)
    └─ /health · /models
 ```
 The two services are separate so the heavy GPU dependencies are isolated and the

@@ -8,17 +8,25 @@ Author: simranamesar · Date: November 2026
 
 ## Abstract
 
-Markr is a local, web-based image-annotation tool that supports manual and
-AI-assisted labeling of bounding boxes and polygon masks, and **measures how
-much the assistance saves**. A detector proposes boxes that the user accepts,
-edits or rejects; the Segment Anything Model (SAM) turns a click into a mask.
-The tool is evaluated on industrial surface-defect detection (NEU-DET): a
-COCO-pretrained detector scores mAP@0.5 = 0.000 on defects and, after
-fine-tuning inside the tool's own loop, reaches mAP@0.5 = ⟨0.474 on subset;
-TODO full⟩. Detection quality rises monotonically with the amount of
-human-corrected data, demonstrating a model-in-the-loop "data engine" at student
-scale. All models run locally in our own code; no annotation tool was forked or
-wrapped, and no hosted model API is used.
+Markr is a local, web-based, **general-purpose** image-annotation platform. It
+is not built around any fixed dataset or label set: a user uploads images of any
+domain, defines their own labels per project, and gets AI assistance that
+generalises to those labels. Three assist tiers, strongest-generalising first:
+**open-vocabulary detection** (GroundingDINO) proposes boxes for the user's own
+label names, zero-shot, on any image; **SAM** turns a click into a mask,
+class-agnostically; and an optional **per-project fine-tuned detector** can be
+trained from the user's own annotations when a domain needs it. Every annotation
+is timed and counted, so the tool also **measures how much the assistance saves**.
+
+As a case study for the fine-tuning tier, we evaluate on industrial
+surface-defect detection (NEU-DET, 1,800 images, 6 classes): a COCO-pretrained
+detector scores **mAP@0.5 = 0.000** on defects and, after fine-tuning inside the
+tool, reaches **mAP@0.5 = 0.777** (mAP@0.5:0.95 = 0.415). Faster R-CNN (0.775)
+outperforms RetinaNet (0.648) on this task. A pool-based active-learning
+experiment finds that, at this scale, uncertainty sampling does **not** beat
+random — a negative result we analyse. All models are downloaded and run locally
+in our own code; no annotation tool was forked or wrapped, and no hosted model
+API is used.
 
 ## 1. Problem and target users
 
@@ -36,16 +44,28 @@ without a budget for managed labeling, who wants the data to stay on their own
 machine. Markr targets the gap between "free but manual" and "assisted but
 expensive", and makes the effort saving an explicit, reproducible number.
 
+**Scope — a general-purpose tool.** Markr is deliberately domain-agnostic, like
+Roboflow or CVAT. No labels are hard-coded in the source: a project starts with
+an empty vocabulary and the user defines their own labels (optionally pre-filled
+from an editable starter template). Each project owns its own label set, so a
+user can run a street-scene project and a medical-imaging project side by side.
+Crucially, the AI assistance still helps on domains and classes it was never
+trained on — this is what the open-vocabulary tier provides (§4). The NEU-DET
+defect work below is one *case study* of the optional fine-tuning tier, not the
+product's purpose.
+
 ## 2. Features and why each one helps
 
 | Feature | What it does | Why it helps the user |
 |---|---|---|
+| Projects + user-defined labels | Each project owns its own label set; labels created/edited/deleted in the UI | Not tied to any dataset; labels are never hard-coded |
 | Manual box + polygon tools | Draw, edit, delete, undo on a canvas | The baseline; always available, fully offline |
-| Detector pre-annotation | A model proposes boxes; user accepts/edits/rejects | Removes the "blank image" cost; user verifies instead of drawing |
+| Open-vocabulary pre-annotation | Your own labels → boxes, zero-shot, on any image (GroundingDINO) | AI assistance that generalises to new domains and new classes, no training |
+| Detector pre-annotation | A fixed/fine-tuned model proposes boxes; user accepts/edits/rejects | Removes the "blank image" cost once a project-specific model exists |
 | SAM click-to-mask | One click → a mask (encoder cached, decoder per click) | Masks are the slowest label; a click replaces many polygon vertices |
 | Provenance tracking | Every annotation tagged manual / AI-proposed / edited | Needed to measure how much the AI actually contributed |
 | Effort logging | Time, clicks, accept/edit/reject per image, per mode | Turns "faster" into a measured number |
-| Use-case presets + model selector | Templates (everyday objects, defects…) set classes + model | One general tool configured per task; swap COCO ↔ fine-tuned model live |
+| Starter templates + model selector | Optional editable label sets; swap detector (open-vocab ↔ COCO ↔ fine-tuned) live | One general tool configured per task, never locked to one |
 | Study mode | Fixed image list, shown class, locked mode | Lets a non-expert run the manual-vs-assisted timing fairly |
 | Review queue | Orders images by detector uncertainty | Active learning in the product: label the most informative images first |
 | Confidence slider | Threshold for pre-annotation proposals | Trade precision vs recall of proposals to taste |
@@ -68,28 +88,45 @@ Browser (landing / + annotator /app, vanilla JS + canvas)
 api service (FastAPI) ── SQLite + images on disk
    │  HTTP
 model service (FastAPI + PyTorch, GPU/CPU auto)
-   ├─ /detect  image, model   → box proposals (detector registry)
-   ├─ /embed   image          → cache SAM image embedding
-   ├─ /segment image_id+prompt→ mask polygon (SAM via Hugging Face)
+   ├─ /detect_open image, labels → zero-shot boxes for the caller's labels (GroundingDINO)
+   ├─ /detect      image, model   → box proposals (fixed/fine-tuned detector registry)
+   ├─ /embed       image          → cache SAM image embedding
+   ├─ /segment     image_id+prompt→ mask polygon (SAM via Hugging Face)
    └─ /models · /health
 ```
 
-- **Data model (SQLite):** images, classes, annotations (bbox, segmentation,
-  source, confidence, status, round), and an events table (one row per action)
-  that is the basis of the effort study.
+- **Data model (SQLite):** `projects`, then `classes` and `images` scoped by
+  `project_id` (labels are unique *within* a project, not globally), annotations
+  (bbox, segmentation, source, confidence, status, round), and an events table
+  (one row per action) that is the basis of the effort study. No labels are
+  seeded — a new project's vocabulary is empty until the user defines it.
+- **Open-vocabulary assist:** `/detect_open` receives the project's own label
+  names as text prompts, so proposals generalise to any domain with no training.
 - **Detector registry:** `coco` plus any fine-tuned `weights/*.pth`, selectable
-  per request — this is how a fine-tuned defect model is served without a restart.
-- **Presets:** a config of use-case templates; the annotator reads `?preset=` and
-  sets the class list, the active model and the default tool.
+  per request — this is how a project-specific model is served without a restart.
+- **Starter templates:** an optional config of editable label sets, copied into a
+  project only when the user picks one at creation; never injected on their own.
 - Everything runs locally; the browser only talks to the api service.
 
 ## 4. Model choices and fine-tuning
 
 | Role | Model | Why |
 |---|---|---|
-| Box proposals | torchvision **Faster R-CNN (ResNet50-FPN)**, COCO-pretrained | Strong, well-documented, permissive; clearly a library + weights run in our own code |
+| Open-vocab box proposals | **GroundingDINO** (tiny/base) via Hugging Face Transformers | Zero-shot detection from text label prompts — generalises to any domain and any user-defined class with no training; the key to a general-purpose assist |
 | Click-to-mask | **SAM (ViT-B)** via Hugging Face Transformers | Class-agnostic, zero-shot; one model covers every segmentation use case |
+| Project-specific box proposals | torchvision **Faster R-CNN (ResNet50-FPN)**, COCO-pretrained, fine-tunable | Strong, permissive library + weights run in our own code; fine-tune a head on the user's own labels when a domain needs higher accuracy than zero-shot |
 | Rejected | SAM 3; YOLO as default | SAM 3 is gated, custom-licensed and GPU-heavy; YOLO (Ultralytics, AGPL) kept optional pending confirmation |
+
+**How the assist generalises.** The default pre-annotation path is
+open-vocabulary: Markr hands GroundingDINO the project's own label names as text
+prompts and maps each detected phrase back to the exact user label, so boxes
+appear for *these* classes on *any* image — a fresh project on a never-seen
+domain gets useful proposals immediately, with no fixed vocabulary and no
+training step. SAM complements it for masks (also zero-shot). Only when a user
+wants higher accuracy on a specific domain do they train the optional
+project-specific detector (the NEU-DET case study below) — assistance degrades
+gracefully from "trained model" to "zero-shot open-vocab" to "manual", and the
+tool is fully usable at every tier.
 
 **Fine-tuning (the improve-loop).** We replace Faster R-CNN's COCO head with a
 6-class defect head and fine-tune on NEU-DET (SGD, lr 0.005, momentum 0.9,
@@ -99,50 +136,63 @@ re-measuring on the fixed holdout.
 
 ## 5. Evaluation
 
-### 5.1 Detector quality — fine-tuning (mAP, pycocotools)
+Dataset: NEU-DET, 1,800 images, 6 defect classes, 1,440 train / 360 held-out
+(the holdout is never trained on). Metric: COCO mAP via pycocotools.
+
+### 5.1 Detector quality — fine-tuning (headline)
 
 | Round | Model | mAP@0.5 | mAP@0.5:0.95 |
 |---|---|---|---|
-| 0 | COCO-pretrained (defects unseen) | 0.000 | 0.000 |
-| 1 | fine-tuned (12 epochs) | **0.474** ⟨subset; TODO full-data⟩ | 0.138 |
+| 0 | COCO-pretrained (defects unseen) | **0.000** | 0.000 |
+| 1 | fine-tuned (best, epoch 9) | **0.777** | 0.415 |
 
 The COCO detector detects **no** defects (they are not COCO classes), so the
-"before" is a true zero. Fine-tuning inside the tool lifts it to a usable
-detector. (COCO numbers for everyday classes are not "unseen" and are reported
-separately as a sanity check.)
+"before" is a true zero. Fine-tuning inside the tool lifts it to a strong
+detector. Training converges smoothly (holdout mAP@0.5 by epoch: 0.741 @3,
+0.772 @6, 0.777 @9, 0.772 @12); the best checkpoint (epoch 9) is saved and served.
 
-### 5.2 Improve-loop — mAP vs amount of labeled data
+### 5.2 Data scaling — mAP vs amount of labeled data
 
-| Labeled fraction | Train images | mAP@0.5 |
-|---|---|---|
-| 10% | 19 | 0.146 |
-| 25% | 47 | 0.188 |
-| 50% | 95 | 0.217 |
-| 100% | 191 | 0.241 ⟨8 epochs; re-run at 12⟩ |
+From the random-sampling arm of the active-learning run (fixed holdout, 8 epochs):
 
-Monotonic improvement: more human-corrected labels → better model. This is a
-small-scale analogue of the SAM data engine. See `improve_loop.png`. ⟨replace
-with full-data, 12-epoch curve⟩
+| Labeled images | 40 | 80 | 120 | 160 | 200 |
+|---|---|---|---|---|---|
+| mAP@0.5 | 0.104 | 0.278 | 0.364 | 0.510 | 0.457 |
 
-### 5.3 Active learning — uncertainty vs random
+Detection quality rises steeply with the first few hundred human-labeled images
+(the 160→200 dip is run-to-run variance at 8 epochs), a small-scale analogue of
+the SAM data engine: each batch the human corrects makes the model better.
+
+### 5.3 Active learning — uncertainty vs random (a negative result)
 
 `scripts/active_learning.py` compares labeling the most-uncertain images first
-(1 − mean top-k box score) against random, retraining and re-measuring on a fixed
-holdout each round. On the current ~239-image subset (seed 20, +20/round, 8
-epochs, single seed) the two curves overlap and are noisy — uncertainty leads at
-some rounds (0.137 vs 0.080 at n=20; 0.247 vs 0.223 at n=60) but not
-consistently. **Finding: inconclusive at this scale**; a reliable comparison
-needs the full dataset, more epochs and averaging over several seeds. ⟨re-run on
-full data; insert active_learning.png⟩
+(1 − mean top-k box score) against random, retraining and re-measuring on the
+fixed holdout each round (seed 40, +40/round, 8 epochs):
+
+| Labeled images | 40 | 80 | 120 | 160 | 200 |
+|---|---|---|---|---|---|
+| random | 0.104 | 0.278 | 0.364 | **0.510** | 0.457 |
+| uncertainty | 0.094 | 0.185 | 0.269 | 0.280 | 0.331 |
+
+**Uncertainty sampling did not beat random — it was consistently worse** (at 160
+images, 0.280 vs 0.510). This is a real, if counter-intuitive, result. Likely
+causes, consistent with the active-learning literature: (1) early in training the
+model's confidence is unreliable, so "most uncertain" is noise; (2) uncertainty
+sampling over-selects hard, ambiguous or redundant defect crops and can skew
+class balance, whereas random sampling keeps the batch representative. It is a
+known failure mode of naive pool-based uncertainty sampling. Takeaway for Markr's
+review queue: order by uncertainty to surface likely model errors for the human
+to check, but **seed training sets by random/stratified sampling**, not pure
+uncertainty.
 
 ### 5.4 Detector architecture comparison
 
-`scripts/compare_models.py`, same split (⟨subset; re-run on full data⟩):
+`scripts/compare_models.py`, same split (1,440 train / 360 holdout, 12 epochs):
 
 | Architecture | mAP@0.5 | mAP@0.5:0.95 | params | train time |
 |---|---|---|---|---|
-| **Faster R-CNN (ours)** | **0.402** | 0.109 | 41.3M | 102 s |
-| RetinaNet v2 | 0.189 | 0.046 | 36.5M | 94 s |
+| **Faster R-CNN (ours)** | **0.775** | 0.420 | 41.3M | 740 s |
+| RetinaNet v2 | 0.648 | 0.317 | 36.5M | 680 s |
 
 Faster R-CNN clearly outperforms RetinaNet on this small-object defect task at a
 similar cost, justifying it as Markr's default detector. SAM ViT-B vs a lighter
@@ -154,16 +204,34 @@ Protocol (RITM): first click at the object's interior centre, each next click at
 the largest error region, up to 20. Report mIoU after 1/3/5 clicks and NoC@0.85 /
 NoC@0.90 on a set with mask ground truth (Severstal / COCO). Script: `eval/sam_noc.py`.
 
-### 5.4 Effort saved — manual vs assisted ⟨TODO⟩
+### 5.6 Effort saved — manual vs assisted ⟨TODO: paste table from eval/effort_report.py⟩
 
-Protocol: Markr study mode, manual vs assisted on disjoint images, counterbalanced;
-log seconds/clicks per image and final IoU vs ground truth; report median/IQR,
-speed-up ratio and a paired test. Started n=1 (domain-faithful: defect labeling
-uses a few trained inspectors), extendable to ~3 non-experts via study mode.
-Anchors from literature: SAM 34 s → 14 s per mask; extreme clicking ~7 s vs 34.5 s
-per box; Fluid Annotation / Benenson ~3×. Script: `eval/effort_report.py`.
+This is the second half of the evaluation: does the AI assistance actually save
+annotation effort? We measure it inside the tool rather than by stopwatch.
 
-### 5.5 Failure cases
+**Protocol** (full version in `docs/effort-study.md`): one annotator labels a
+single batch in Markr's study mode, which assigns images to **manual** or
+**assisted** in a counterbalanced alternating order so learning/order effects
+cancel. Manual = draw every box by hand; assisted = pre-annotate with the
+detector, then accept/correct. The tool logs elapsed seconds and click count per
+image; `eval/effort_report.py` aggregates by mode.
+
+| metric | manual (median [IQR]) | assisted (median [IQR]) | speed-up |
+|---|---|---|---|
+| seconds / image | ⟨…⟩ | ⟨…⟩ | ⟨…⟩× |
+| clicks / image | ⟨…⟩ | ⟨…⟩ | ⟨…⟩× |
+
+Proposal review: ⟨accept rate⟩% of detector proposals accepted; ⟨n⟩ AI
+click-to-mask annotations. Significance (Mann-Whitney, manual > assisted
+seconds): ⟨U, p⟩.
+
+This is a single-annotator within-subject study — honest for a defect-labeling
+setting (few trained inspectors) and reproducible via study mode, but not a large
+user study (see Limitations). Literature anchors for context: interactive
+segmentation reduces per-mask time roughly 2–3× (e.g. SAM ~34 s → ~14 s; extreme
+clicking ~7 s vs ~34.5 s per box).
+
+### 5.7 Failure cases
 
 - The COCO detector mislabels out-of-distribution images (observed: an airplane
   labeled "backpack"). Motivates fine-tuning and a confidence threshold.
@@ -175,14 +243,15 @@ per box; Fluid Annotation / Benenson ~3×. Script: `eval/effort_report.py`.
 - Detection mAP is reported on a held-out split of NEU-DET; generalization to
   other steel/defect sources is not yet tested (an out-of-distribution set is
   future work).
-- The effort study begins at n=1; it is stated as a domain-faithful choice and is
-  extendable, but it is not a large user study.
+- The effort study uses a single annotator (within-subject, counterbalanced); it
+  is domain-faithful and reproducible but not a large multi-user study.
 - SAM runs at ViT-B for speed; a larger SAM would give better masks at higher cost.
 - The tool is image-only (per the brief) and single-user by design.
 
 ## 7. References
 
-Models & datasets: SAM (Kirillov et al., 2023); SAM 2 (Ravi et al., 2024);
+Models & datasets: GroundingDINO (Liu et al., 2023, open-vocabulary detection);
+SAM (Kirillov et al., 2023); SAM 2 (Ravi et al., 2024);
 Faster R-CNN (Ren et al., 2015); COCO (Lin et al., 2014); NEU-DET (Song & Yan);
 Severstal Steel Defect Detection (Kaggle, 2019). Libraries: FastAPI, PyTorch,
 torchvision, Hugging Face Transformers, OpenCV, pycocotools, Pillow, NumPy.

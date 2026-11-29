@@ -36,12 +36,28 @@ def _png_bytes(w=64, h=48, color=(120, 200, 80)):
     return buf.getvalue()
 
 
-def test_seed_classes(client):
+def _make_class(client, name="widget"):
+    return client.post("/api/classes", json={"name": name}).json()["id"]
+
+
+def test_no_seed_classes(client):
+    # Labels are not hard-coded: a fresh project starts empty.
     r = client.get("/api/classes")
     assert r.status_code == 200
-    names = {c["name"] for c in r.json()}
-    assert {"person", "dog", "chair", "laptop"} <= names
-    assert len(r.json()) == 27
+    assert r.json() == []
+
+
+def test_user_defined_labels_per_project(client):
+    # User creates their own labels in the default project.
+    for name in ["lesion", "tumor"]:
+        assert client.post("/api/classes", json={"name": name}).status_code == 200
+    assert {c["name"] for c in client.get("/api/classes").json()} == {"lesion", "tumor"}
+
+    # A second project has an independent label set.
+    p2 = client.post("/api/projects", json={"name": "Street", "labels": ["car", "bus"]}).json()
+    names2 = {c["name"] for c in client.get(f"/api/classes?project_id={p2['id']}").json()}
+    assert names2 == {"car", "bus"}
+    assert "lesion" not in names2
 
 
 def test_upload_and_dimensions(client):
@@ -63,7 +79,7 @@ def test_reject_non_image(client):
 def test_annotation_crud(client):
     img = client.post("/api/images",
                       files={"file": ("a.png", _png_bytes(), "image/png")}).json()
-    cls = client.get("/api/classes").json()[0]["id"]
+    cls = _make_class(client)
 
     # create box
     a = client.post(f"/api/images/{img['id']}/annotations",
@@ -106,7 +122,7 @@ def test_event_logging_and_stats(client):
 def test_coco_export_is_valid(client, tmp_path):
     img = client.post("/api/images",
                       files={"file": ("a.png", _png_bytes(64, 64), "image/png")}).json()
-    cls = client.get("/api/classes").json()[0]["id"]
+    cls = _make_class(client)
     client.post(f"/api/images/{img['id']}/annotations",
                 json={"class_id": cls, "bbox": [4, 4, 20, 20],
                       "segmentation": [[4, 4, 24, 4, 24, 24, 4, 24]]})
@@ -127,7 +143,7 @@ def test_coco_export_is_valid(client, tmp_path):
 def test_yolo_export_zip(client):
     img = client.post("/api/images",
                       files={"file": ("a.png", _png_bytes(100, 100), "image/png")}).json()
-    cls = client.get("/api/classes").json()[0]["id"]
+    cls = _make_class(client)
     client.post(f"/api/images/{img['id']}/annotations",
                 json={"class_id": cls, "bbox": [10, 10, 50, 50]})
     r = client.get("/api/export/yolo?segmentation=false")

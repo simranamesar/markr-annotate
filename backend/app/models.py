@@ -6,12 +6,33 @@ from pydantic import BaseModel, Field
 class ClassIn(BaseModel):
     name: str
     coco_id: Optional[int] = None
+    color: Optional[str] = None        # hex; assigned from the palette if omitted
+    project_id: Optional[int] = None   # defaults to the current/default project
+
+
+class ClassPatch(BaseModel):
+    name: Optional[str] = None
+    color: Optional[str] = None
 
 
 class ClassOut(BaseModel):
     id: int
+    project_id: int
     name: str
     coco_id: Optional[int] = None
+    color: Optional[str] = None
+
+
+class ProjectIn(BaseModel):
+    name: str
+    task: str = "both"                 # detect | segment | both
+    template_id: Optional[str] = None  # optional starter label set to copy in
+    labels: Optional[list[str]] = None # or an explicit list of starter labels
+
+
+class ProjectPatch(BaseModel):
+    name: Optional[str] = None
+    task: Optional[str] = None
 
 
 class AnnotationIn(BaseModel):

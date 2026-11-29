@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <base href="./">
+  <title>Markr — projects</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="static/style.css">
+  <style>
+    .dash { max-width: 1040px; margin: 0 auto; padding: 28px 24px 60px; }
+    .dash-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+    .dash-head h1 { font-size: 24px; margin: 0; }
+    .proj-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+    .proj { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+    .proj h3 { margin: 0; font-size: 17px; }
+    .proj .task { font-size: 12px; color: var(--ink-3); }
+    .proj-stats { display: flex; gap: 16px; }
+    .proj-stats .s { display: flex; flex-direction: column; }
+    .proj-stats .n { font-family: var(--mono); font-size: 18px; font-weight: 600; }
+    .proj-stats .k { font-size: 11px; color: var(--ink-3); }
+    .bar { height: 6px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
+    .bar > i { display: block; height: 100%; background: var(--accent, #2563eb); }
+    .proj-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+    .proj-actions a, .proj-actions button { font-size: 12px; }
+    .muted { color: var(--ink-3); }
+  </style>
+</head>
+<body>
+  <div class="dash">
+    <div class="dash-head">
+      <h1>Projects</h1>
+      <div style="display:flex;gap:8px">
+        <a class="btn btn-ghost" href=".">Home</a>
+        <button class="btn btn-primary" id="new-project">New project</button>
+      </div>
+    </div>
+    <div class="proj-grid" id="grid"></div>
+    <p class="muted" id="empty" style="display:none">No projects yet. Create one to get started.</p>
+  </div>
+
+  <script>
+    async function load() {
+      const projects = await (await fetch("api/projects")).json();
+      const grid = document.getElementById("grid");
+      grid.innerHTML = "";
+      document.getElementById("empty").style.display = projects.length ? "none" : "";
+      projects.forEach(p => {
+        const pct = p.n_images ? Math.round(100 * p.n_labeled_images / p.n_images) : 0;
+        const el = document.createElement("div");
+        el.className = "proj";
+        el.innerHTML =
+          '<div><h3></h3><div class="task"></div></div>' +
+          '<div class="proj-stats">' +
+            '<div class="s"><span class="n">' + p.n_images + '</span><span class="k">images</span></div>' +
+            '<div class="s"><span class="n">' + p.n_classes + '</span><span class="k">labels</span></div>' +
+            '<div class="s"><span class="n">' + p.n_annotations + '</span><span class="k">annotations</span></div>' +
+          '</div>' +
+          '<div><div class="bar"><i style="width:' + pct + '%"></i></div>' +
+          '<div class="task" style="margin-top:4px">' + p.n_labeled_images + ' / ' + p.n_images + ' images labeled (' + pct + '%)</div></div>' +
+          '<div class="proj-actions">' +
+            '<a class="btn btn-primary" href="app?project=' + p.id + '">Open</a>' +
+            '<button class="btn btn-ghost rename">Rename</button>' +
+            '<a class="btn btn-ghost" href="api/export/coco?project_id=' + p.id + '" download="' + cssName(p.name) + '_coco.json">Export COCO</a>' +
+            '<button class="btn btn-ghost del">Delete</button>' +
+          '</div>';
+        el.querySelector("h3").textContent = p.name;
+        el.querySelector(".task").textContent = "task: " + p.task;
+        el.querySelector(".rename").onclick = () => renameProject(p);
+        el.querySelector(".del").onclick = () => delProject(p);
+        grid.appendChild(el);
+      });
+    }
+    function cssName(s){ return (s||"project").replace(/[^a-z0-9]+/gi, "_").toLowerCase(); }
+
+    async function newProject() {
+      const name = (prompt("Name the new project:", "") || "").trim();
+      if (!name) return;
+      const r = await fetch("api/projects", { method: "POST",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
+      const p = await r.json();
+      location.href = "app?project=" + encodeURIComponent(p.id);
+    }
+    async function renameProject(p) {
+      const name = (prompt("Rename project:", p.name) || "").trim();
+      if (!name || name === p.name) return;
+      await fetch("api/projects/" + p.id, { method: "PATCH",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
+      load();
+    }
+    async function delProject(p) {
+      if (!confirm('Delete project "' + p.name + '" and all its images, labels and annotations? This cannot be undone.')) return;
+      await fetch("api/projects/" + p.id, { method: "DELETE" });
+      load();
+    }
+    document.getElementById("new-project").onclick = newProject;
+    load();
+  </script>
+</body>
+</html>

@@ -12,17 +12,24 @@ from typing import Any, Optional
 
 DB_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "annotate.db"
 
-# The 27 working classes (user-selected COCO subset). coco_id is the official
-# COCO 2017 category id, kept so exports line up with standard tooling.
-# Verify against the dataset's `categories` field before citing in the report.
-SEED_CLASSES = [
-    ("person", 1), ("bicycle", 2), ("car", 3), ("motorcycle", 4),
-    ("airplane", 5), ("bus", 6), ("train", 7), ("truck", 8), ("boat", 9),
-    ("bird", 16), ("cat", 17), ("dog", 18), ("horse", 19), ("sheep", 20),
-    ("cow", 21), ("elephant", 22), ("bear", 23), ("zebra", 24), ("giraffe", 25),
-    ("backpack", 27), ("bottle", 44), ("chair", 62), ("couch", 63),
-    ("tv", 72), ("laptop", 73), ("book", 84), ("clock", 85),
+# No labels are hard-coded. A project starts with an empty label set and the
+# user defines their own classes (optionally copied from a starter template at
+# creation time, which they can then edit or delete). This keeps the tool a
+# general-purpose annotation platform rather than one built around a fixed
+# dataset or vocabulary.
+DEFAULT_PROJECT_NAME = "My Project"
+
+# Default colour cycle for new labels (distinct, colour-blind-aware hues). A
+# label's colour is stored, so it stays stable across sessions and exports.
+CLASS_PALETTE = [
+    "#2563eb", "#dc2626", "#16a34a", "#d97706", "#7c3aed", "#0891b2",
+    "#db2777", "#65a30d", "#ea580c", "#4f46e5", "#0d9488", "#be123c",
+    "#9333ea", "#0369a1", "#15803d", "#b45309",
 ]
+
+
+def pick_color(index: int) -> str:
+    return CLASS_PALETTE[index % len(CLASS_PALETTE)]
 
 
 def get_conn() -> sqlite3.Connection:
@@ -38,14 +45,28 @@ def init_db() -> None:
     cur = conn.cursor()
     cur.executescript(
         """
+        -- A project owns its own label set and images. Users can run many
+        -- projects (steel defects, street scenes, medical scans, ...) side by
+        -- side, each with a different vocabulary.
+        CREATE TABLE IF NOT EXISTS projects (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            name       TEXT NOT NULL,
+            task       TEXT NOT NULL DEFAULT 'both',   -- detect | segment | both
+            created_at REAL NOT NULL
+        );
+
         CREATE TABLE IF NOT EXISTS classes (
-            id       INTEGER PRIMARY KEY AUTOINCREMENT,
-            name     TEXT UNIQUE NOT NULL,
-            coco_id  INTEGER
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            name       TEXT NOT NULL,
+            coco_id    INTEGER,
+            color      TEXT,                 -- hex colour, stored so it's stable
+            UNIQUE(project_id, name)      -- names are unique within a project, not globally
         );
 
         CREATE TABLE IF NOT EXISTS images (
             id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
             filename   TEXT NOT NULL,
             width      INTEGER NOT NULL,
             height     INTEGER NOT NULL,
@@ -96,13 +117,73 @@ def init_db() -> None:
         );
         """
     )
-    # Seed classes once.
-    if cur.execute("SELECT COUNT(*) FROM classes").fetchone()[0] == 0:
-        cur.executemany(
-            "INSERT INTO classes (name, coco_id) VALUES (?, ?)", SEED_CLASSES
+    _migrate_to_projects(cur)
+    # Ensure at least one project exists so the app has somewhere to put labels.
+    # No classes are seeded: a fresh project has an empty, user-owned vocabulary.
+    if cur.execute("SELECT COUNT(*) FROM projects").fetchone()[0] == 0:
+        cur.execute(
+            "INSERT INTO projects (name, task, created_at) VALUES (?,?,?)",
+            (DEFAULT_PROJECT_NAME, "both", now()),
         )
     conn.commit()
     conn.close()
+
+
+def default_project_id() -> int:
+    conn = get_conn()
+    row = conn.execute("SELECT id FROM projects ORDER BY id LIMIT 1").fetchone()
+    conn.close()
+    return row["id"] if row else 1
+
+
+def _migrate_to_projects(cur) -> None:
+    """Upgrade an older DB (global classes/images, pre-projects) in place.
+
+    Adds the projects table + project_id columns and backfills every existing
+    row into a single default project, so an installed demo DB keeps its data.
+    A fresh DB skips all of this (the CREATE TABLEs above already match).
+    """
+    def cols(table: str) -> set[str]:
+        return {r["name"] for r in cur.execute(f"PRAGMA table_info({table})")}
+
+    # Old `classes` had a global `UNIQUE(name)` and no project_id -> rebuild it.
+    if "project_id" not in cols("classes"):
+        cur.execute("INSERT INTO projects (name, task, created_at) VALUES (?,?,?)",
+                    (DEFAULT_PROJECT_NAME, "both", now()))
+        pid = cur.lastrowid
+        cur.executescript(
+            """
+            ALTER TABLE classes RENAME TO classes_old;
+            CREATE TABLE classes (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+                name       TEXT NOT NULL,
+                coco_id    INTEGER,
+                color      TEXT,
+                UNIQUE(project_id, name)
+            );
+            """
+        )
+        cur.execute(
+            "INSERT INTO classes (id, project_id, name, coco_id)"
+            " SELECT id, ?, name, coco_id FROM classes_old", (pid,))
+        cur.execute("DROP TABLE classes_old")
+        if "project_id" not in cols("images"):
+            cur.execute("ALTER TABLE images ADD COLUMN project_id INTEGER")
+            cur.execute("UPDATE images SET project_id=? WHERE project_id IS NULL", (pid,))
+
+    # DBs created after projects but before colours: add the column.
+    if "color" not in cols("classes"):
+        cur.execute("ALTER TABLE classes ADD COLUMN color TEXT")
+
+    # Backfill any missing colours deterministically (per-project cycle).
+    for pr in cur.execute("SELECT id FROM projects").fetchall():
+        rows = cur.execute("SELECT id FROM classes WHERE project_id=? AND color IS NULL"
+                           " ORDER BY id", (pr["id"],)).fetchall()
+        base = cur.execute("SELECT COUNT(*) FROM classes WHERE project_id=? AND color IS NOT NULL",
+                           (pr["id"],)).fetchone()[0]
+        for i, r in enumerate(rows):
+            cur.execute("UPDATE classes SET color=? WHERE id=?", (pick_color(base + i), r["id"]))
 
 
 def now() -> float:
