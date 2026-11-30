@@ -3,16 +3,13 @@
 **AI Vision project report — SRH Hochschule Heidelberg**
 Author: simranamesar · Date: November 2026
 
-## Resources and links
+## Public links (required deliverables)
 
-- **Source code (GitHub):** https://github.com/simranamesar/markr-annotate
-- **Annotated dataset (COCO + images):** https://huggingface.co/datasets/samesar/markr-annotated-dataset — 10 images, 34 boxes, 8 classes (`markr-dataset.zip`)
-- **Models**
-  - *Pretrained, downloaded and run locally (permitted building blocks):*
-    - SAM — click-to-mask segmentation: https://huggingface.co/facebook/sam-vit-base
-    - GroundingDINO — open-vocabulary detection: https://huggingface.co/IDEA-Research/grounding-dino-tiny
-    - Faster R-CNN / RetinaNet — torchvision COCO-pretrained backbones
-  - *Fine-tuned by us (our model-training contribution):* defect detector (Faster R-CNN head retrained on NEU-DET, 0→0.778 mAP@0.5) — https://huggingface.co/samesar/markr-neu-det-detector (`weights/neu_det.pth`)
+1. **Source code (GitHub):** https://github.com/simranamesar/markr-annotate
+2. **Annotated dataset (Hugging Face, COCO + images):** https://huggingface.co/datasets/samesar/markr-annotated-dataset
+3. **Models (Hugging Face):**
+   - *Fine-tuned by us (our model-training contribution):* defect detector — Faster R-CNN head retrained on NEU-DET, 0→0.778 mAP@0.5 — https://huggingface.co/samesar/markr-neu-det-detector (`weights/neu_det.pth`)
+   - *Pretrained building blocks, downloaded and run locally:* SAM (click-to-mask) https://huggingface.co/facebook/sam-vit-base · GroundingDINO (open-vocab) https://huggingface.co/IDEA-Research/grounding-dino-tiny · Faster R-CNN / RetinaNet — torchvision COCO backbones
 
 ## Abstract
 
@@ -91,6 +88,9 @@ product's purpose.
 
 ## 2. Features and why each one helps
 
+![The Markr annotator: user-defined, colour-coded labels; confirmed boxes (mug, book, ball) alongside a dashed AI proposal ("pen ?82%") awaiting one-click review; the proposal filter and accept/reject tools; and the live AI scorecard and dataset-health read-outs in the right panel.](figures/02_annotator.png)
+
+
 | Feature | What it does | Why it helps the user |
 |---|---|---|
 | Projects + user-defined labels | Each project owns its own label set; labels created/edited/deleted in the UI | Not tied to any dataset; labels are never hard-coded |
@@ -105,9 +105,11 @@ product's purpose.
 | Review queue | Orders images by detector uncertainty | Active learning in the product: label the most informative images first |
 | Confidence slider | Threshold for pre-annotation proposals | Trade precision vs recall of proposals to taste |
 | AI scorecard | In-app: AI-share of the final dataset, proposal accept rate, manual-vs-AI source split | Measures how much the AI actually contributed, from provenance |
+| Per-label search words | A label can carry alternate open-vocab words (label "tumor" → prompt "brain tumor") | Short labels map to more detectable phrases without changing the user's vocabulary |
+| Insights + dataset health | A project overview (class balance, box-size and per-image distributions, label provenance) plus pre-export checks | Answers "what's in my dataset and is it ready to export?" with no model run |
 | Metrics view | Charts training / improve-loop / active-learning results in-app | See the model improving without leaving the tool |
 | Keyboard shortcuts | b/p/m tools, a pre-annotate, arrows to page images | Faster labeling |
-| Export | COCO JSON (boxes + masks), YOLO (boxes/masks), Pascal VOC (boxes) | Standard formats; the exported dataset is a deliverable |
+| Export | COCO JSON (boxes + masks), YOLO (boxes/masks), Pascal VOC, indexed PNG masks, CSV table, annotated-image JPEGs | Standard formats for any training pipeline; the exported dataset is a deliverable |
 
 Design precedents (reported in the literature, not copied): the SAM data engine
 (model pre-labels → human verifies → retrain), confidence-gated proposals, and a
@@ -299,7 +301,7 @@ SAM** (Markr's "Masks from boxes") over bare point clicks, and for a trained
 segmentation head as future work. This stands as a useful limit of the pretrained
 segmentation tier, honestly measured rather than assumed.
 
-### 5.6 Effort saved — manual vs assisted ⟨TODO: paste table from eval/effort_report.py⟩
+### 5.6 Effort saved — manual vs assisted
 
 This is the second half of the evaluation: does the AI assistance actually save
 annotation effort? We measure it inside the tool rather than by stopwatch.
@@ -328,6 +330,9 @@ domain (0.78 mAP): the assistance is only this cheap when the model is accurate,
 which is exactly the fine-tuning payoff. The in-app **AI scorecard** shows the
 same figures live.
 
+![The project Insights page: headline counts, labeling progress, class balance, object-size and labels-per-image distributions, how each label was made (hand vs AI-then-confirmed), and pre-export checks — all computed from label provenance, no model run.](figures/03_insights.png)
+
+
 **Why count, not wall-clock.** Markr also logs per-image seconds, but on a single
 short, single-annotator session the median is dominated by a couple of images
 left open while the model warmed up, so the second-level numbers are not
@@ -340,8 +345,11 @@ Limitations). Literature anchors: interactive tools cut per-object effort ~2–3
 
 - The COCO detector mislabels out-of-distribution images (observed: an airplane
   labeled "backpack"). Motivates fine-tuning and a confidence threshold.
-- ⟨add from runs: low-contrast crazing, inclusion vs patches confusion, thin
-  scratches where SAM masks bleed⟩
+- The fine-tuned detector's hardest cases are low-contrast *crazing* and the
+  visually similar *inclusion* vs *patches* classes, where the per-class AP is
+  lowest (§5.1); thin *scratches* are also where zero-shot SAM masks bleed into the
+  background, which is why masks on this domain use box prompts rather than a bare
+  click (§5.5).
 
 ## 6. Limitations
 
@@ -354,6 +362,19 @@ Limitations). Literature anchors: interactive tools cut per-object effort ~2–3
   cost. More fundamentally, zero-shot SAM segments steel defects poorly (§5.5) —
   masks on this domain need box prompts or a trained segmentation head.
 - The tool is image-only (per the brief) and single-user by design.
+
+## 6.1 Licensing and reusability
+
+Every model and library Markr runs is under a **permissive** licence — GroundingDINO
+and SAM are Apache-2.0, and the torchvision detectors (Faster R-CNN, RetinaNet) are
+BSD-3-Clause. No component carries a copyleft (e.g. GPL/AGPL) obligation. This is a
+deliberate choice with a practical consequence: the tool, the model we fine-tune,
+and the datasets it exports can be used, modified and shipped — including in closed
+or commercial settings — without the whole surrounding codebase having to be
+released under the same terms. It keeps the "exported dataset" and the fine-tuned
+weights unencumbered, so a downstream user's training pipeline inherits no licence
+constraint from the annotation step. (Permissively licensed detectors were chosen
+over the popular but AGPL-licensed YOLO family for exactly this reason.)
 
 ## 7. References
 
