@@ -116,7 +116,7 @@ backend/   api service: UI (landing + annotator), REST API, export, study, tests
 model/     model service: detector + SAM, Dockerfile (PyTorch base)
 scripts/   dataset prepare + load
 eval/      mAP, NoC/mIoU, effort report
-docs/      report source (report.md), figures, demo script
+docs/      report source (report.md) + figures
 docker-compose.yml + docker-compose.gpu.yml
 ```
 
