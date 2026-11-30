@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <base href="./">
+  <title>Markr — insights</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="static/style.css">
+  <style>
+    .ins { max-width: 1120px; margin: 0 auto; padding: 28px 24px 64px; }
+    .ins-head { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 22px; gap: 16px; }
+    .ins-head h1 { font-size: 26px; margin: 0 0 4px; letter-spacing: -.015em; }
+    .ins-head p { margin: 0; color: var(--ink-2); font-size: 14px; }
+    .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 26px; }
+    .card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface);
+            padding: 15px 16px; position: relative; }
+    .card .big { font-family: var(--mono); font-size: 30px; font-weight: 500; line-height: 1; }
+    .card .lab { font-size: 13px; font-weight: 600; margin-top: 8px; }
+    .card .sub { font-size: 12px; color: var(--ink-3); margin-top: 2px; }
+    .card::before, .card::after { content: ""; position: absolute; width: 9px; height: 9px; border: 1.5px solid var(--line); }
+    .card::before { top: 7px; left: 7px; border-right: 0; border-bottom: 0; }
+    .card::after { bottom: 7px; right: 7px; border-left: 0; border-top: 0; }
+    .sec { margin: 26px 0; }
+    .sec h2 { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3);
+              font-weight: 600; margin: 0 0 12px; }
+    .cols { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 34px; }
+    /* progress */
+    .prog { height: 16px; border-radius: 5px; background: var(--surface-3); overflow: hidden; display: flex; }
+    .prog > i { display: block; height: 100%; }
+    .prog .done { background: var(--good); }
+    .prog .wip  { background: var(--caution); }
+    .legend { display: flex; gap: 18px; margin-top: 8px; font-size: 12px; color: var(--ink-2); }
+    .legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
+    .legend .l-done::before { background: var(--good); }
+    .legend .l-wip::before  { background: var(--caution); }
+    .legend .l-new::before  { background: var(--surface-3); border: 1px solid var(--line); }
+    /* horizontal bars */
+    .hbar { display: grid; grid-template-columns: 110px 1fr 40px; align-items: center; gap: 10px; margin-bottom: 7px; font-size: 13px; }
+    .hbar .name { display: flex; align-items: center; gap: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .hbar .dot { width: 9px; height: 9px; border-radius: 2px; flex: none; }
+    .hbar .track { height: 10px; background: var(--surface-3); border-radius: 3px; overflow: hidden; }
+    .hbar .track > i { display: block; height: 100%; background: var(--accent); }
+    .hbar .val { font-family: var(--mono); font-size: 12px; color: var(--ink-2); text-align: right; }
+    /* vertical mini-histogram */
+    .vhist { display: flex; align-items: flex-end; gap: 10px; height: 120px; }
+    .vhist .col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; }
+    .vhist .col .vb { width: 100%; max-width: 46px; background: var(--accent); border-radius: 3px 3px 0 0; min-height: 2px; }
+    .vhist .col .vn { font-family: var(--mono); font-size: 11px; color: var(--ink-2); margin-bottom: 4px; }
+    .vhist + .xlabels { display: flex; gap: 10px; margin-top: 6px; }
+    .vhist + .xlabels span { flex: 1; text-align: center; font-size: 11px; color: var(--ink-3); }
+    .note { font-size: 11.5px; color: var(--ink-3); margin-top: 8px; }
+    .checks { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); padding: 12px 14px; }
+    .checks li { list-style: none; font-size: 13px; padding-left: 20px; position: relative; margin: 4px 0; color: var(--caution); }
+    .checks li::before { content: "!"; position: absolute; left: 0; top: 0; width: 14px; height: 14px; border-radius: 50%;
+      background: var(--caution); color: #fff; font-size: 10px; font-weight: 700; text-align: center; line-height: 14px; }
+    .checks li.ok { color: var(--good); padding-left: 0; }
+    .checks li.ok::before { content: none; }
+    @media (max-width: 860px) { .cards { grid-template-columns: 1fr 1fr; } .cols { grid-template-columns: 1fr; gap: 24px; } }
+  </style>
+</head>
+<body>
+  <div class="ins">
+    <div class="ins-head">
+      <div>
+        <h1 id="title">Insights</h1>
+        <p>A read-out of this project's labels and how they were made — straight from
+          provenance, not a model guess.</p>
+      </div>
+      <div style="display:flex;gap:8px">
+        <a class="btn btn-ghost" id="open-link" href="#">← Project</a>
+        <a class="btn btn-ghost" href="projects">All projects</a>
+      </div>
+    </div>
+
+    <div class="cards">
+      <div class="card"><div class="big" id="c-images">—</div><div class="lab">Images</div><div class="sub" id="c-done">— reviewed</div></div>
+      <div class="card"><div class="big" id="c-verified">—</div><div class="lab">Confirmed labels</div><div class="sub">human-checked</div></div>
+      <div class="card"><div class="big" id="c-classes">—</div><div class="lab">Classes</div><div class="sub">your own vocabulary</div></div>
+      <div class="card"><div class="big" id="c-ai">—</div><div class="lab">AI-assisted share</div><div class="sub">proposed by a model, then confirmed</div></div>
+    </div>
+
+    <div class="sec">
+      <h2>Labeling progress</h2>
+      <div class="prog" id="prog"></div>
+      <div class="legend">
+        <span class="l-done" id="lg-done">reviewed 0</span>
+        <span class="l-wip" id="lg-wip">started 0</span>
+        <span class="l-new" id="lg-new">untouched 0</span>
+      </div>
+    </div>
+
+    <div class="cols">
+      <div class="sec" style="margin:0">
+        <h2>Labels per class</h2>
+        <div id="per-class"></div>
+      </div>
+      <div class="sec" style="margin:0">
+        <h2>Object size</h2>
+        <div class="vhist" id="box-size"></div>
+        <div class="xlabels"><span>tiny</span><span>small</span><span>medium</span><span>large</span></div>
+        <div class="note">as a share of the image · tiny &lt;1% · small 1–5% · medium 5–25% · large &gt;25%</div>
+      </div>
+      <div class="sec" style="margin:0">
+        <h2>Labels per image</h2>
+        <div class="vhist" id="per-image"></div>
+        <div class="xlabels"><span>0</span><span>1</span><span>2–3</span><span>4–10</span><span>11+</span></div>
+      </div>
+    </div>
+
+    <div class="sec">
+      <h2>How each label was made</h2>
+      <div id="source-split"></div>
+    </div>
+
+    <div class="sec">
+      <h2>Pre-export checks</h2>
+      <ul class="checks" id="checks"></ul>
+    </div>
+  </div>
+
+  <script>
+    const PROJECT = new URLSearchParams(location.search).get("project");
+    const PALETTE = ["#2a5bd7","#c67d1a","#1b8a5f","#c0405a","#7c3aed","#0891b2",
+                     "#db2777","#65a30d","#ea580c","#4f46e5","#0d9488","#be123c"];
+
+    function vhist(el, obj, keys) {
+      const vals = keys.map(k => obj[k] || 0);
+      const max = Math.max(1, ...vals);
+      el.innerHTML = "";
+      keys.forEach((k, i) => {
+        const col = document.createElement("div"); col.className = "col";
+        col.innerHTML = `<span class="vn">${vals[i]}</span>` +
+          `<div class="vb" style="height:${Math.round(100 * vals[i] / max)}%"></div>`;
+        el.appendChild(col);
+      });
+    }
+
+    function hbars(el, pairs, colored) {
+      const max = Math.max(1, ...pairs.map(p => p[1]));
+      el.innerHTML = pairs.length ? "" : '<p class="note">Nothing yet.</p>';
+      pairs.forEach(([name, v], i) => {
+        const row = document.createElement("div"); row.className = "hbar";
+        const dot = colored ? `<span class="dot" style="background:${PALETTE[i % PALETTE.length]}"></span>` : "";
+        row.innerHTML = `<span class="name">${dot}${name}</span>` +
+          `<span class="track"><i style="width:${Math.round(100 * v / max)}%"></i></span>` +
+          `<span class="val">${v}</span>`;
+        el.appendChild(row);
+      });
+    }
+
+    async function load() {
+      const id = PROJECT || "";
+      const q = id ? `?project_id=${id}` : "";
+      document.getElementById("open-link").href = "app" + (id ? `?project=${id}` : "");
+      let d;
+      try { d = await (await fetch(`api/projects/${id || 1}/insights`)).json(); }
+      catch { document.getElementById("title").textContent = "Insights — unavailable"; return; }
+
+      document.getElementById("title").textContent = `Insights · ${d.project.name}`;
+      document.getElementById("c-images").textContent = d.images;
+      document.getElementById("c-done").textContent = `${d.done} reviewed`;
+      document.getElementById("c-verified").textContent = d.verified_objects;
+      document.getElementById("c-classes").textContent = d.classes;
+      document.getElementById("c-ai").textContent = Math.round(d.ai_share * 100) + "%";
+
+      // progress
+      const tot = Math.max(1, d.images);
+      const pr = document.getElementById("prog");
+      pr.innerHTML =
+        `<i class="done" style="width:${100 * d.progress.done / tot}%"></i>` +
+        `<i class="wip" style="width:${100 * d.progress.in_progress / tot}%"></i>`;
+      document.getElementById("lg-done").textContent = `reviewed ${d.progress.done}`;
+      document.getElementById("lg-wip").textContent = `started ${d.progress.in_progress}`;
+      document.getElementById("lg-new").textContent = `untouched ${d.progress.new}`;
+
+      hbars(document.getElementById("per-class"),
+            Object.entries(d.per_class).sort((a, b) => b[1] - a[1]), true);
+      vhist(document.getElementById("box-size"), d.box_size, ["tiny", "small", "medium", "large"]);
+      vhist(document.getElementById("per-image"), d.objects_per_image, ["0", "1", "2–3", "4–10", "11+"]);
+      hbars(document.getElementById("source-split"),
+            [["Drawn by hand", d.source_split.manual], ["AI then confirmed", d.source_split.ai]], false);
+
+      const ul = document.getElementById("checks");
+      ul.innerHTML = "";
+      if (!d.warnings.length) {
+        const li = document.createElement("li"); li.className = "ok";
+        li.textContent = "✓ No issues found — ready to export"; ul.appendChild(li);
+      } else {
+        d.warnings.forEach(w => { const li = document.createElement("li"); li.textContent = w; ul.appendChild(li); });
+      }
+    }
+    load();
+  </script>
+</body>
+</html>

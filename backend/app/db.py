@@ -61,6 +61,7 @@ def init_db() -> None:
             name       TEXT NOT NULL,
             coco_id    INTEGER,
             color      TEXT,                 -- hex colour, stored so it's stable
+            prompt     TEXT,                 -- optional open-vocab search words (else the name is used)
             UNIQUE(project_id, name)      -- names are unique within a project, not globally
         );
 
@@ -175,6 +176,10 @@ def _migrate_to_projects(cur) -> None:
     # DBs created after projects but before colours: add the column.
     if "color" not in cols("classes"):
         cur.execute("ALTER TABLE classes ADD COLUMN color TEXT")
+
+    # DBs created before per-label open-vocab search words: add the column.
+    if "prompt" not in cols("classes"):
+        cur.execute("ALTER TABLE classes ADD COLUMN prompt TEXT")
 
     # Backfill any missing colours deterministically (per-project cycle).
     for pr in cur.execute("SELECT id FROM projects").fetchall():

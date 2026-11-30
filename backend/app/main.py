@@ -21,7 +21,8 @@ from pydantic import BaseModel
 from . import db
 from . import assist_client
 from .models import ClassIn, ClassPatch, AnnotationIn, EventIn, ProjectIn, ProjectPatch
-from .export import build_coco, build_yolo, build_voc
+from .export import build_coco, build_yolo, build_voc, build_csv
+from .render import build_mask_pngs, build_preview_jpegs
 
 BASE = Path(__file__).resolve().parent
 DATA = BASE.parent.parent / "data"
@@ -207,8 +208,8 @@ def add_class(payload: ClassIn):
         color = db.pick_color(n)
     try:
         cur = conn.execute(
-            "INSERT INTO classes (project_id, name, coco_id, color) VALUES (?, ?, ?, ?)",
-            (pid, payload.name, payload.coco_id, color),
+            "INSERT INTO classes (project_id, name, coco_id, color, prompt) VALUES (?, ?, ?, ?, ?)",
+            (pid, payload.name, payload.coco_id, color, (payload.prompt or None)),
         )
         conn.commit()
         cid = cur.lastrowid
@@ -225,6 +226,7 @@ def update_class(class_id: int, patch: ClassPatch):
     sets, vals = [], []
     if patch.name is not None: sets.append("name=?"); vals.append(patch.name)
     if patch.color is not None: sets.append("color=?"); vals.append(patch.color)
+    if patch.prompt is not None: sets.append("prompt=?"); vals.append(patch.prompt or None)
     if not sets:
         raise HTTPException(400, "nothing to update")
     vals.append(class_id)
@@ -431,6 +433,34 @@ def _class_names(project_id: int) -> list[str]:
     return [r["name"] for r in rows]
 
 
+def _class_prompts(project_id: int):
+    """Open-vocab search texts and a map back to class ids.
+
+    A class may carry optional `prompt` words that describe it more specifically
+    for the detector (label "tumor" → prompt "brain tumor"); the detector is
+    prompted with those words, but the resulting boxes are stored under the
+    user's own label. Returns (search_texts, text_to_class_id). The display name
+    is also kept in the map so a model that echoes the plain label still matches.
+    """
+    conn = db.get_conn()
+    rows = conn.execute(
+        "SELECT id, name, prompt FROM classes WHERE project_id=? ORDER BY name",
+        (project_id,)).fetchall()
+    conn.close()
+    search_texts, text_to_cid = [], {}
+    for r in rows:
+        text = (r["prompt"] or "").strip() or r["name"]
+        search_texts.append(text)
+        text_to_cid[text] = r["id"]
+        text_to_cid.setdefault(r["name"], r["id"])  # fall back to the plain label
+    # de-duplicate while preserving order (two classes could share search words)
+    seen, uniq = set(), []
+    for t in search_texts:
+        if t not in seen:
+            seen.add(t); uniq.append(t)
+    return uniq, text_to_cid
+
+
 @app.get("/api/templates")
 def list_templates():
     """Optional starter label sets offered when creating a project."""
@@ -508,7 +538,7 @@ def detect_open_vocab(image_id: int, conf: float = 0.3):
     """
     row = _image_row(image_id)
     pid = _project_of_image(row)
-    labels = _class_names(pid)
+    labels, text_to_cid = _class_prompts(pid)
     if not labels:
         raise HTTPException(400, "add at least one label to this project first")
     try:
@@ -520,7 +550,7 @@ def detect_open_vocab(image_id: int, conf: float = 0.3):
     created, skipped = [], []
     t = db.now()
     for p in proposals:
-        cid = _class_id_by_name(p["label"], pid)
+        cid = text_to_cid.get(p["label"]) or _class_id_by_name(p["label"], pid)
         if cid is None:
             skipped.append(p["label"])
             continue
@@ -538,6 +568,53 @@ def detect_open_vocab(image_id: int, conf: float = 0.3):
     conn.close()
     return {"created": created, "skipped_unknown_classes": sorted(set(skipped)),
             "prompted_labels": labels}
+
+
+@app.post("/api/projects/{project_id}/preannotate_all")
+def preannotate_all(project_id: int, model: str = "coco", conf: float = 0.3,
+                    only_empty: bool = True):
+    """Run the detector over every image in the project in one pass and save the
+    boxes as proposals. The user then just pages through and accepts/corrects —
+    no per-image clicking to kick off detection."""
+    pid = _resolve_project(project_id)
+    labels, text_to_cid = _class_prompts(pid)
+    if model == "open_vocab" and not labels:
+        raise HTTPException(400, "add at least one label first")
+    conn = db.get_conn()
+    imgs = conn.execute("SELECT * FROM images WHERE project_id=? ORDER BY id", (pid,)).fetchall()
+    have = {r["image_id"] for r in conn.execute(
+        "SELECT DISTINCT a.image_id FROM annotations a JOIN images i ON a.image_id=i.id"
+        " WHERE i.project_id=? AND a.status!='rejected'", (pid,))}
+    conn.close()
+
+    processed, skipped, created = 0, 0, 0
+    for row in imgs:
+        if only_empty and row["id"] in have:
+            skipped += 1
+            continue
+        try:
+            if model == "open_vocab":
+                props = assist_client.detect_open(_image_bytes(row), row["filename"], labels, conf)
+            else:
+                props = assist_client.detect(_image_bytes(row), row["filename"], conf, model)
+        except assist_client.ModelUnavailable as e:
+            raise HTTPException(503, f"model service unavailable: {e}")
+        conn = db.get_conn()
+        t = db.now()
+        for p in props:
+            cidd = text_to_cid.get(p["label"]) or _class_id_by_name(p["label"], pid)
+            if cidd is None:
+                continue
+            conn.execute(
+                "INSERT INTO annotations (image_id, class_id, bbox, segmentation, source,"
+                " confidence, status, round, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (row["id"], cidd, json.dumps(p["bbox"]), None, "proposal", p["score"],
+                 "proposed", 0, t, t))
+            created += 1
+        conn.commit()
+        conn.close()
+        processed += 1
+    return {"processed": processed, "skipped_images": skipped, "proposals_created": created}
 
 
 @app.post("/api/queue")
@@ -780,6 +857,221 @@ def export_voc(project_id: int | None = None):
     )
 
 
+@app.get("/api/export/csv")
+def export_csv(project_id: int | None = None):
+    images, anns, classes = _gather(_resolve_project(project_id))
+    return Response(
+        build_csv(images, anns, classes), media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=annotations.csv"},
+    )
+
+
+@app.get("/api/export/masks")
+def export_masks(project_id: int | None = None):
+    """Indexed-PNG segmentation masks (pixel value = class index)."""
+    images, anns, classes = _gather(_resolve_project(project_id))
+    files = build_mask_pngs(images, anns, classes)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, content in files.items():
+            z.writestr(f"masks/{name}" if name != "classes.txt" else name, content)
+    buf.seek(0)
+    return Response(
+        buf.read(), media_type="application/zip",
+        headers={"Content-Disposition": "attachment; filename=masks_export.zip"},
+    )
+
+
+@app.get("/api/export/preview")
+def export_preview(project_id: int | None = None):
+    """Images with their annotations drawn on — for checking and report figures."""
+    images, anns, classes = _gather(_resolve_project(project_id))
+    files = build_preview_jpegs(images, anns, classes, IMAGES_DIR)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, content in files.items():
+            z.writestr(f"preview/{name}", content)
+    buf.seek(0)
+    return Response(
+        buf.read(), media_type="application/zip",
+        headers={"Content-Disposition": "attachment; filename=preview_export.zip"},
+    )
+
+
+@app.get("/api/projects/{project_id}/health")
+def project_health(project_id: int):
+    """Dataset-health check (pure DB stats, no model): class balance, unreviewed
+    proposals, tiny boxes, unlabeled images — things to fix before exporting."""
+    pid = _resolve_project(project_id)
+    conn = db.get_conn()
+    images = db.rows_to_dicts(conn.execute(
+        "SELECT * FROM images WHERE project_id=?", (pid,)).fetchall())
+    classes = db.rows_to_dicts(conn.execute(
+        "SELECT * FROM classes WHERE project_id=? ORDER BY id", (pid,)).fetchall())
+    img_ids = {im["id"] for im in images}
+    im_by_id = {im["id"]: im for im in images}
+    anns = [
+        db.parse_json_fields(dict(r), ["bbox", "segmentation"])
+        for r in conn.execute("SELECT * FROM annotations").fetchall()
+        if r["image_id"] in img_ids
+    ]
+    conn.close()
+
+    per_class = {c["name"]: 0 for c in classes}
+    labeled_img_ids: set[int] = set()
+    unreviewed = 0
+    tiny = 0
+    name_of = {c["id"]: c["name"] for c in classes}
+    TINY_PX = 8  # boxes smaller than this on a side are likely slips
+    for a in anns:
+        if a.get("status") == "rejected":
+            continue
+        if a.get("status") == "proposed":
+            unreviewed += 1
+        labeled_img_ids.add(a["image_id"])
+        nm = name_of.get(a["class_id"])
+        if nm is not None:
+            per_class[nm] = per_class.get(nm, 0) + 1
+        bbox = a.get("bbox")
+        if bbox and (bbox[2] < TINY_PX or bbox[3] < TINY_PX):
+            tiny += 1
+
+    counts = [v for v in per_class.values()]
+    confirmed = sum(1 for a in anns if a.get("status") not in ("rejected", "proposed"))
+    imbalance = (max(counts) / min(counts)) if counts and min(counts) > 0 else None
+    warnings = []
+    unlabeled = len(images) - len(labeled_img_ids)
+    if unlabeled:
+        warnings.append(f"{unlabeled} image(s) have no labels yet")
+    if unreviewed:
+        warnings.append(f"{unreviewed} AI suggestion(s) still unreviewed")
+    empty_classes = [n for n, v in per_class.items() if v == 0]
+    if empty_classes:
+        warnings.append(f"{len(empty_classes)} class(es) have no annotations: "
+                        + ", ".join(empty_classes[:6]))
+    if imbalance and imbalance >= 10:
+        warnings.append(f"class imbalance is {imbalance:.0f}× (most vs least common)")
+    if tiny:
+        warnings.append(f"{tiny} very small box(es) (<{TINY_PX}px) — check for stray clicks")
+
+    return {
+        "images": len(images),
+        "labeled_images": len(labeled_img_ids),
+        "unlabeled_images": unlabeled,
+        "annotations": confirmed,
+        "per_class": per_class,
+        "unreviewed": unreviewed,
+        "tiny_boxes": tiny,
+        "imbalance_ratio": round(imbalance, 1) if imbalance else None,
+        "warnings": warnings,
+        "ok": not warnings,
+    }
+
+
+@app.get("/api/projects/{project_id}/insights")
+def project_insights(project_id: int):
+    """A project overview: progress, class balance, box-size and
+    objects-per-image distributions, and where the verified labels came from.
+
+    All of it is read from provenance in the DB — no model is run — so it answers
+    'what is in this dataset and how was it made?' rather than re-scoring a model."""
+    pid = _resolve_project(project_id)
+    conn = db.get_conn()
+    project = conn.execute("SELECT * FROM projects WHERE id=?", (pid,)).fetchone()
+    images = db.rows_to_dicts(conn.execute(
+        "SELECT * FROM images WHERE project_id=?", (pid,)).fetchall())
+    classes = db.rows_to_dicts(conn.execute(
+        "SELECT * FROM classes WHERE project_id=? ORDER BY id", (pid,)).fetchall())
+    img_ids = {im["id"] for im in images}
+    im_by_id = {im["id"]: im for im in images}
+    anns = [
+        db.parse_json_fields(dict(r), ["bbox", "segmentation"])
+        for r in conn.execute("SELECT * FROM annotations").fetchall()
+        if r["image_id"] in img_ids
+    ]
+    done_ids = {r["image_id"] for r in conn.execute(
+        "SELECT DISTINCT e.image_id FROM events e JOIN images i ON e.image_id=i.id"
+        " WHERE i.project_id=? AND e.type='image_done'", (pid,))}
+    ev = {r["type"]: r["n"] for r in conn.execute(
+        "SELECT e.type AS type, COUNT(*) AS n FROM events e JOIN images i ON e.image_id=i.id"
+        " WHERE i.project_id=? GROUP BY e.type", (pid,))}
+    conn.close()
+
+    name_of = {c["id"]: c["name"] for c in classes}
+    per_class = {c["name"]: 0 for c in classes}
+    by_source = {"manual": 0, "proposal": 0, "edited": 0}
+    size_buckets = {"tiny": 0, "small": 0, "medium": 0, "large": 0}
+    per_image_counts: dict[int, int] = {im["id"]: 0 for im in images}
+    labeled_ids: set[int] = set()
+    verified = 0
+
+    for a in anns:
+        if a.get("status") in ("rejected", "proposed"):
+            continue
+        verified += 1
+        labeled_ids.add(a["image_id"])
+        per_image_counts[a["image_id"]] = per_image_counts.get(a["image_id"], 0) + 1
+        nm = name_of.get(a["class_id"])
+        if nm is not None:
+            per_class[nm] = per_class.get(nm, 0) + 1
+        src = a.get("source", "manual")
+        by_source[src] = by_source.get(src, 0) + 1
+        im = im_by_id.get(a["image_id"])
+        bbox = a.get("bbox")
+        if im and bbox:
+            share = (bbox[2] * bbox[3]) / max(1.0, im["width"] * im["height"])
+            if share < 0.01:
+                size_buckets["tiny"] += 1
+            elif share < 0.05:
+                size_buckets["small"] += 1
+            elif share < 0.25:
+                size_buckets["medium"] += 1
+            else:
+                size_buckets["large"] += 1
+
+    # objects-per-image histogram over buckets
+    opi = {"0": 0, "1": 0, "2–3": 0, "4–10": 0, "11+": 0}
+    for im in images:
+        n = per_image_counts.get(im["id"], 0)
+        key = "0" if n == 0 else "1" if n == 1 else "2–3" if n <= 3 else "4–10" if n <= 10 else "11+"
+        opi[key] += 1
+
+    done = len(done_ids)
+    in_progress = len(labeled_ids - done_ids)
+    new = len(images) - len(labeled_ids | done_ids)
+    ai = by_source.get("proposal", 0) + by_source.get("edited", 0)
+    accepts, rejects = ev.get("accept", 0), ev.get("reject", 0)
+    reviewed = accepts + rejects
+
+    warnings = []
+    no_obj = len(images) - len(labeled_ids)
+    if no_obj:
+        warnings.append(f"{no_obj} of {len(images)} images have no verified objects")
+    counts = [v for v in per_class.values() if v]
+    if counts and max(counts) / min(counts) >= 10:
+        warnings.append(f"class imbalance is {max(counts)/min(counts):.0f}× (most vs least common)")
+    empties = [n for n, v in per_class.items() if v == 0]
+    if empties:
+        warnings.append(f"{len(empties)} class(es) have no verified objects: " + ", ".join(empties[:6]))
+
+    return {
+        "project": {"id": pid, "name": project["name"] if project else "Project"},
+        "images": len(images),
+        "done": done,
+        "verified_objects": verified,
+        "classes": len(classes),
+        "ai_share": round(ai / verified, 3) if verified else 0.0,
+        "progress": {"done": done, "in_progress": in_progress, "new": new},
+        "per_class": per_class,
+        "box_size": size_buckets,
+        "objects_per_image": opi,
+        "source_split": {"manual": by_source.get("manual", 0), "ai": ai},
+        "accept_rate": round(accepts / reviewed, 3) if reviewed else None,
+        "proposals_reviewed": reviewed,
+        "warnings": warnings,
+    }
+
+
 # ---------------- Frontend ----------------
 @app.get("/", response_class=HTMLResponse)
 def landing():
@@ -799,6 +1091,11 @@ def projects_page():
 @app.get("/metrics", response_class=HTMLResponse)
 def metrics_page():
     return (BASE / "static" / "metrics.html").read_text()
+
+
+@app.get("/insights", response_class=HTMLResponse)
+def insights_page():
+    return (BASE / "static" / "insights.html").read_text()
 
 
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")

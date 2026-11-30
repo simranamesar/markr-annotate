@@ -8,29 +8,71 @@
   },
   {
     "id": "everyday_objects",
-    "name": "Everyday objects (example)",
-    "description": "Starter labels for common scenes. Example only — add, rename or remove any.",
+    "name": "Everyday objects",
+    "description": "Common scene objects (COCO-style). Example starter set — add, rename or remove any.",
     "task": "detect",
-    "classes": ["person","bicycle","car","motorcycle","bus","truck","dog","cat","chair","bottle","laptop","tv","book","backpack"]
+    "classes": ["person","bicycle","car","motorcycle","bus","truck","traffic light","stop sign","dog","cat","horse","bird","backpack","umbrella","handbag","bottle","cup","chair","couch","potted plant","dining table","laptop","tv","cell phone","keyboard","book","clock"]
   },
   {
     "id": "traffic",
-    "name": "Traffic & street (example)",
-    "description": "A starter set for road scenes. Example only — fully editable.",
+    "name": "Traffic & street",
+    "description": "Road-scene objects for driving / CCTV footage. Fully editable.",
     "task": "both",
-    "classes": ["car","truck","bus","motorcycle","bicycle","pedestrian","traffic light","traffic sign"]
+    "classes": ["car","truck","bus","van","motorcycle","bicycle","scooter","pedestrian","rider","traffic light","traffic sign","road sign","lane marking","crosswalk","traffic cone","barrier","license plate","pothole"]
   },
   {
     "id": "retail",
-    "name": "Retail products (example)",
-    "description": "A starter set for product images. Example only — fully editable.",
+    "name": "Retail products",
+    "description": "Product shapes for shelves and catalogues. Fully editable.",
     "task": "both",
-    "classes": ["bottle","box","can","bag","jar","carton"]
+    "classes": ["bottle","box","can","bag","jar","carton","pouch","tube","blister pack","price tag","barcode","label","shelf","basket","product"]
+  },
+  {
+    "id": "medical_histology",
+    "name": "Medical / microscopy",
+    "description": "Cells and structures for histology or pathology slides. Example only.",
+    "task": "both",
+    "classes": ["cell","nucleus","gland","lesion","tumor","vessel","red blood cell","white blood cell","platelet","mitosis","stroma","epithelium","necrosis","artifact"]
+  },
+  {
+    "id": "documents",
+    "name": "Documents & forms",
+    "description": "Layout regions for document understanding / OCR prep. Fully editable.",
+    "task": "detect",
+    "classes": ["heading","paragraph","list","table","table cell","figure","caption","header","footer","page number","signature","stamp","logo","checkbox","form field","handwriting","barcode"]
+  },
+  {
+    "id": "agriculture",
+    "name": "Agriculture & plants",
+    "description": "Crop and plant parts for field or greenhouse imagery. Example only.",
+    "task": "both",
+    "classes": ["leaf","fruit","ripe fruit","unripe fruit","flower","bud","stem","root","seed","crop row","weed","pest","disease spot","soil"]
+  },
+  {
+    "id": "wildlife",
+    "name": "Wildlife & animals",
+    "description": "Animals for camera-trap or nature imagery. Fully editable.",
+    "task": "detect",
+    "classes": ["bird","owl","hawk","deer","fox","wolf","bear","boar","badger","raccoon","rabbit","squirrel","person","vehicle"]
+  },
+  {
+    "id": "safety_ppe",
+    "name": "Construction & PPE",
+    "description": "People and safety equipment for site monitoring. Example only.",
+    "task": "detect",
+    "classes": ["person","helmet","no helmet","safety vest","gloves","goggles","mask","boots","ear protection","machinery","vehicle","ladder","scaffolding","hazard"]
+  },
+  {
+    "id": "aerial",
+    "name": "Aerial / satellite",
+    "description": "Overhead features for drone or satellite tiles. Fully editable.",
+    "task": "both",
+    "classes": ["building","roof","road","parking lot","vehicle","boat","tree","water","swimming pool","field","crop field","solar panel","bridge","container","aircraft"]
   },
   {
     "id": "steel_defects",
     "name": "Steel surface defects (case study)",
-    "description": "The labels from our fine-tuning case study. Shows the tool is domain-agnostic — swap these for your own domain.",
+    "description": "The labels from our fine-tuning case study. Shows the tool is domain-agnostic — swap for your own domain.",
     "task": "detect",
     "classes": ["crazing","inclusion","patches","pitted_surface","rolled-in_scale","scratches"]
   }

@@ -23,6 +23,7 @@
     </a>
     <div class="status">
       <a class="seg" href="projects" style="color:#cbd5e1">Projects</a>
+      <a class="seg" id="insights-link" href="insights" style="color:#cbd5e1">Insights</a>
       <a class="seg" href="metrics" style="color:#cbd5e1">Metrics</a>
       <span class="seg" id="project-seg">project&nbsp;
         <select id="project-select" title="Switch project"></select>
@@ -163,6 +164,17 @@
         </section>
 
         <section>
+          <h2>Dataset health</h2>
+          <div class="readout">
+            <div class="metric"><span class="v num" id="h-labeled">—</span><span class="k">labeled imgs</span></div>
+            <div class="metric"><span class="v num" id="h-anns">—</span><span class="k">annotations</span></div>
+          </div>
+          <ul id="h-warnings" class="health-list"></ul>
+          <button id="h-refresh" class="btn mini btn-ghost" style="margin-top:6px">Re-check</button>
+          <p class="muted" id="h-detail" style="margin-top:6px">Checks balance, unreviewed proposals and stray boxes before you export.</p>
+        </section>
+
+        <section>
           <h2>Study mode</h2>
           <div id="study-active" class="study-live" style="display:none">
             <div id="study-progress" class="num muted"></div>
@@ -200,6 +212,9 @@
             <a id="exp-yolo-box" href="api/export/yolo?segmentation=false" download><button class="btn block">YOLO — boxes</button></a>
             <a id="exp-yolo-mask" href="api/export/yolo?segmentation=true" download><button class="btn block">YOLO — masks</button></a>
             <a id="exp-voc" href="api/export/voc" download><button class="btn block">Pascal VOC (boxes)</button></a>
+            <a id="exp-masks" href="api/export/masks" download><button class="btn block">PNG masks (indexed)</button></a>
+            <a id="exp-csv" href="api/export/csv" download="annotations.csv"><button class="btn block">CSV table</button></a>
+            <a id="exp-preview" href="api/export/preview" download><button class="btn block">Images with labels (JPEG)</button></a>
           </div>
         </section>
       </div>

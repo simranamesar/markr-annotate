@@ -37,6 +37,33 @@ tool, the fine-tuned detector produced **91% of the boxes at one click each**
 (100% proposal accept rate). All models are downloaded and run locally in our own
 code; no annotation tool was forked or wrapped, and no hosted model API is used.
 
+## Contributions
+
+This project is deliberately evaluated on two independent fronts, so it stands on
+each even if the other is set aside:
+
+1. **A general-purpose, domain-agnostic tool (systems + generalisation).** No
+   labels are hard-coded; each project defines its own vocabulary, and the default
+   assist is open-vocabulary — GroundingDINO proposes boxes for the user's own
+   label names on domains and classes it was never trained on, with SAM for masks.
+   This is what makes the assistance generalise rather than being tied to one
+   dataset.
+2. **A detector we trained and evaluated ourselves (applied ML).** We replace a
+   COCO detector's head and fine-tune it on the user's own labels, then measure it
+   properly: a fixed held-out split, mAP@0.5 of **0.000 → 0.777**, per-class AP, a
+   Faster R-CNN vs RetinaNet comparison, a data-scaling curve, and a pool-based
+   active-learning study that returns an honest **negative** result. This is the
+   model-training-and-evaluation contribution, delivered as the tool's optional
+   "specialise on your domain" tier (the NEU-DET case study, §4–5).
+3. **A measured effort result (empirical).** Provenance and event logging turn
+   "the AI helped" into numbers — AI share of the final dataset, proposal accept
+   rate, and clicks saved (§5.6) — which annotation tools typically assert but do
+   not quantify.
+
+Axes 1 and 2 are complementary by design: the open-vocabulary tier covers *any*
+domain out of the box, and the fine-tuned tier is where a user — and this report —
+demonstrates training and evaluating a model when a domain warrants it.
+
 ## 1. Problem and target users
 
 Labeling images with boxes and masks is slow and tedious, and for specialized
@@ -137,11 +164,15 @@ project-specific detector (the NEU-DET case study below) — assistance degrades
 gracefully from "trained model" to "zero-shot open-vocab" to "manual", and the
 tool is fully usable at every tier.
 
-**Fine-tuning (the improve-loop).** We replace Faster R-CNN's COCO head with a
-6-class defect head and fine-tune on NEU-DET (SGD, lr 0.005, momentum 0.9,
-horizontal-flip augmentation, a fixed held-out split never trained on). The same
-code runs the improve-loop, training on growing fractions of the labeled data and
-re-measuring on the fixed holdout.
+**Fine-tuning — our own trained model (the improve-loop).** The fine-tuned
+detector is this project's core applied-ML contribution: we train and evaluate it
+ourselves rather than only orchestrating pretrained models. We replace Faster
+R-CNN's COCO head with a 6-class defect head and fine-tune on NEU-DET (SGD, lr
+0.005, momentum 0.9, horizontal-flip augmentation, a fixed held-out split never
+trained on). The same code runs the improve-loop, training on growing fractions of
+the labeled data and re-measuring on the fixed holdout. Everything needed to
+reproduce it — split, training script, checkpoint and metrics — is in the repo;
+the full evaluation of this model is §5.
 
 ## 5. Evaluation
 

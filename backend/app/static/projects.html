@@ -62,6 +62,7 @@
           '<div class="task" style="margin-top:4px">' + p.n_labeled_images + ' / ' + p.n_images + ' images labeled (' + pct + '%)</div></div>' +
           '<div class="proj-actions">' +
             '<a class="btn btn-primary" href="app?project=' + p.id + '">Open</a>' +
+            '<a class="btn btn-ghost" href="insights?project=' + p.id + '">Insights</a>' +
             '<button class="btn btn-ghost rename">Rename</button>' +
             '<a class="btn btn-ghost" href="api/export/coco?project_id=' + p.id + '" download="' + cssName(p.name) + '_coco.json">Export COCO</a>' +
             '<button class="btn btn-ghost del">Delete</button>' +

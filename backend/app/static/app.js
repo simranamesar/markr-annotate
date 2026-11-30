@@ -33,6 +33,9 @@ async function init() {
   await loadProject();                // topbar name + export links for this project
   await loadClasses();                // the project's user-defined label set
   loadScorecard();                    // AI-contribution readout
+  loadHealth();                       // dataset-health check
+  const hb = document.getElementById("h-refresh");
+  if (hb) hb.onclick = loadHealth;
   const sel = document.getElementById("class-select");
   sel.onchange = () => { currentClassId = parseInt(sel.value); updateClassChip(); };
 
@@ -123,11 +126,15 @@ async function loadProject() {
   } catch { /* fall back to a nameless default project */ }
   // make the export links carry this project
   const map = { "exp-coco": "api/export/coco", "exp-yolo-box": "api/export/yolo?segmentation=false",
-                "exp-yolo-mask": "api/export/yolo?segmentation=true", "exp-voc": "api/export/voc" };
+                "exp-yolo-mask": "api/export/yolo?segmentation=true", "exp-voc": "api/export/voc",
+                "exp-masks": "api/export/masks", "exp-csv": "api/export/csv",
+                "exp-preview": "api/export/preview" };
   for (const [id, base] of Object.entries(map)) {
     const a = document.getElementById(id);
     if (a) a.href = base + (PROJECT ? (base.includes("?") ? "&" : "?") + `project_id=${PROJECT}` : "");
   }
+  const insl = document.getElementById("insights-link");
+  if (insl && PROJECT) insl.href = `insights?project=${PROJECT}`;
 }
 
 async function newProject() {
@@ -165,6 +172,32 @@ async function loadScorecard() {
       `${s.annotations} annotations · ${bs.manual || 0} manual, ${(bs.proposal||0)+(bs.edited||0)} from AI` +
       (s.proposals_reviewed ? ` · ${s.accepts}/${s.proposals_reviewed} proposals accepted` : "");
   } catch { /* scorecard unavailable */ }
+}
+
+async function loadHealth() {
+  try {
+    const pid = PROJECT || (currentProject && currentProject.id);
+    const h = await (await fetch(`api/projects/${pid}/health`)).json();
+    document.getElementById("h-labeled").textContent =
+      `${h.labeled_images}/${h.images}`;
+    document.getElementById("h-anns").textContent = h.annotations;
+    const ul = document.getElementById("h-warnings");
+    ul.innerHTML = "";
+    if (h.ok) {
+      const li = document.createElement("li");
+      li.className = "ok"; li.textContent = "✓ No issues found — ready to export";
+      ul.appendChild(li);
+    } else {
+      h.warnings.forEach(w => {
+        const li = document.createElement("li");
+        li.className = "warn"; li.textContent = w;
+        ul.appendChild(li);
+      });
+    }
+    document.getElementById("h-detail").textContent =
+      h.imbalance_ratio ? `Class balance: ${h.imbalance_ratio}× most vs least common` :
+      "Checks balance, unreviewed proposals and stray boxes before you export.";
+  } catch { /* health unavailable */ }
 }
 
 async function loadClasses() {
@@ -239,11 +272,18 @@ function renderClasses() {
       cnt.textContent = c.n_annotations || 0;
       cnt.title = "annotations using this label";
       left.appendChild(color); left.appendChild(name);
+      const words = document.createElement("button");
+      words.textContent = "⌕"; words.className = "btn mini btn-ghost label-words";
+      words.title = c.prompt
+        ? `AI searches for: “${c.prompt}” (click to edit)`
+        : "set AI search words for this label";
+      if (c.prompt) words.classList.add("has-prompt");
+      words.onclick = () => setLabelPrompt(c);
       const del = document.createElement("button");
       del.textContent = "✕"; del.title = "remove label"; del.className = "btn mini btn-ghost";
       del.onclick = () => removeLabel(c);
       const right = document.createElement("span"); right.className = "label-right";
-      right.appendChild(cnt); right.appendChild(del);
+      right.appendChild(cnt); right.appendChild(words); right.appendChild(del);
       li.appendChild(left); li.appendChild(right);
       ul.appendChild(li);
     });
@@ -255,6 +295,25 @@ async function recolorLabel(c, color) {
   updateClassChip(); redraw(); renderAnnList();
   await fetch(`api/classes/${c.id}`, { method: "PATCH",
     headers: { "Content-Type": "application/json" }, body: JSON.stringify({ color }) });
+}
+
+async function setLabelPrompt(c) {
+  // Optional words the open-vocab detector searches for, so a short label can
+  // map to a more detectable phrase (label "tumor" → words "brain tumor").
+  const cur = c.prompt || "";
+  const val = window.prompt(
+    `AI search words for “${c.name}”\n\n` +
+    `What the open-vocab detector looks for. Leave blank to use the label name.\n` +
+    `e.g. label “tumor” → “brain tumor”.`, cur);
+  if (val === null) return;                 // cancelled
+  const prompt = val.trim();
+  if (prompt === cur) return;
+  const r = await fetch(`api/classes/${c.id}`, { method: "PATCH",
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt }) });
+  if (!r.ok) { toast("Could not save search words", "err"); return; }
+  c.prompt = prompt;
+  await loadClasses();
+  toast(prompt ? `“${c.name}” → AI searches “${prompt}”` : `Search words cleared`, "ok");
 }
 
 async function renameLabel(c) {

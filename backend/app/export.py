@@ -4,6 +4,8 @@ COCO JSON (boxes + polygon segmentation) is the primary format; YOLO txt
 (detection and segmentation) is produced for fine-tuning. All conversion is
 our own code; pycocotools is only used by the evaluation scripts, not here.
 """
+import csv
+import io
 import json
 from typing import Any
 from xml.sax.saxutils import escape
@@ -120,6 +122,37 @@ def build_yolo(images: list[dict], annotations: list[dict],
             "\n" if per_image[im["id"]] else ""
         )
     return out
+
+
+def build_csv(images: list[dict], annotations: list[dict],
+              classes: list[dict]) -> str:
+    """Return a flat CSV: one row per non-rejected annotation.
+
+    A simple, spreadsheet-friendly view of the dataset — image, class, box and
+    provenance — alongside the COCO/YOLO/VOC exports. All boxes are in pixels.
+    """
+    name_of = {c["id"]: c["name"] for c in classes}
+    im_by_id = {im["id"]: im for im in images}
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["image", "width", "height", "class",
+                "x", "y", "w", "h", "has_mask", "source", "status"])
+    for a in annotations:
+        if a.get("status") == "rejected":
+            continue
+        im = im_by_id.get(a["image_id"])
+        if not im:
+            continue
+        bbox = a.get("bbox") or [0, 0, 0, 0]
+        x, y, bw, bh = (round(float(v), 2) for v in bbox)
+        w.writerow([
+            im["filename"], im["width"], im["height"],
+            name_of.get(a["class_id"], a["class_id"]),
+            x, y, bw, bh,
+            1 if a.get("segmentation") else 0,
+            a.get("source", ""), a.get("status", ""),
+        ])
+    return buf.getvalue()
 
 
 def build_voc(images: list[dict], annotations: list[dict],

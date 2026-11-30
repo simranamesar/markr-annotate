@@ -7,12 +7,14 @@ class ClassIn(BaseModel):
     name: str
     coco_id: Optional[int] = None
     color: Optional[str] = None        # hex; assigned from the palette if omitted
+    prompt: Optional[str] = None       # open-vocab search words (else the name is used)
     project_id: Optional[int] = None   # defaults to the current/default project
 
 
 class ClassPatch(BaseModel):
     name: Optional[str] = None
     color: Optional[str] = None
+    prompt: Optional[str] = None
 
 
 class ClassOut(BaseModel):
@@ -21,6 +23,7 @@ class ClassOut(BaseModel):
     name: str
     coco_id: Optional[int] = None
     color: Optional[str] = None
+    prompt: Optional[str] = None
 
 
 class ProjectIn(BaseModel):

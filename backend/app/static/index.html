@@ -28,7 +28,6 @@
       </span>
     </nav>
 
-    <!-- HERO — client is providing final hero art/copy; this is the placeholder frame. -->
     <header class="hero">
       <div>
         <h1>Annotation you can measure.</h1>
@@ -42,23 +41,39 @@
         <p class="hero-note">Runs locally on your own machine. No image leaves your computer.</p>
       </div>
       <div class="hero-art" aria-hidden="true">
-        <svg width="100%" height="100%" viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice">
+        <svg class="hero-svg" width="100%" height="100%" viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" font-family="'IBM Plex Mono', monospace">
           <!-- corner fiducials -->
           <g stroke="#7c8a96" stroke-width="1.4" fill="none">
             <path d="M16 16h18M16 16v18"/><path d="M384 16h-18M384 16v18"/>
             <path d="M16 284h18M16 284v-18"/><path d="M384 284h-18M384 284v-18"/>
           </g>
-          <!-- confirmed box (blueprint blue, solid) -->
-          <rect x="60" y="70" width="120" height="96" fill="rgba(42,91,215,.08)" stroke="#2a5bd7" stroke-width="2"/>
-          <!-- proposed box (amber, dashed) -->
-          <rect x="214" y="104" width="118" height="128" fill="rgba(198,125,26,.07)" stroke="#c67d1a" stroke-width="2" stroke-dasharray="6 4"/>
-          <!-- mask polygon (green) -->
-          <polygon points="96,112 150,96 168,140 132,160 92,146" fill="rgba(27,138,95,.15)" stroke="#1b8a5f" stroke-width="2"/>
-          <!-- crosshair click -->
-          <g stroke="#1b8a5f" stroke-width="1.6"><path d="M124 128h12M130 122v12"/></g>
-          <circle cx="130" cy="128" r="2.4" fill="#1b8a5f"/>
+          <!-- left-edge measurement ticks (precision-instrument detail) -->
+          <g class="an-fade an-0" stroke="#c3cdd6" stroke-width="1.2">
+            <path d="M24 44h7M24 72h11M24 100h7M24 128h7M24 156h11M24 184h7M24 212h7M24 240h11"/>
+          </g>
+
+          <!-- proposed box (amber dashed) + confidence chip -->
+          <g class="an-fade an-3">
+            <rect class="an-march" x="228" y="112" width="120" height="120" fill="rgba(198,125,26,.06)" stroke="#c67d1a" stroke-width="2" stroke-dasharray="6 4"/>
+            <rect x="228" y="96" width="52" height="16" rx="2" fill="#c67d1a"/>
+            <text x="254" y="108" fill="#fff" font-size="11" text-anchor="middle">0.82</text>
+          </g>
+
+          <!-- confirmed box: stroke draws in, fill + label follow -->
+          <rect class="an-fill an-1" x="60" y="74" width="140" height="108" fill="rgba(42,91,215,.08)" stroke="none"/>
+          <rect class="an-draw" x="60" y="74" width="140" height="108" pathLength="100" fill="none" stroke="#2a5bd7" stroke-width="2.4"/>
+          <g class="an-fade an-2">
+            <rect x="60" y="58" width="58" height="16" rx="2" fill="#2a5bd7"/>
+            <text x="68" y="70" fill="#fff" font-size="11">car ✓</text>
+          </g>
+
+          <!-- mask polygon (green) + crosshair click -->
+          <g class="an-fade an-2">
+            <polygon points="92,120 150,100 172,150 130,172 86,154" fill="rgba(27,138,95,.16)" stroke="#1b8a5f" stroke-width="2"/>
+            <g stroke="#1b8a5f" stroke-width="1.6"><path d="M124 136h12M130 130v12"/></g>
+            <circle cx="130" cy="136" r="2.6" fill="#1b8a5f"/>
+          </g>
         </svg>
-        <span class="placeholder-tag">hero placeholder · your art here</span>
       </div>
     </header>
 
@@ -76,36 +91,131 @@
       <div class="gallery" id="gallery-grid"></div>
     </section>
 
-    <section class="capabilities" id="how">
-      <div>
-        <h3>Manual and AI-assisted</h3>
-        <p>Draw boxes and polygons by hand, or let a detector propose them and
-          SAM turn a click into a mask. You accept, edit, or reject every one.</p>
+    <section class="how" id="how">
+      <div class="how-head">
+        <h2>How it works</h2>
+        <p>From an empty project to an exported dataset — with a number at the end
+          that shows what the assistance actually saved.</p>
       </div>
-      <div>
-        <h3>Measured, not guessed</h3>
-        <p>Every annotation is timed and counted. Compare manual against assisted
-          on the same images, with mAP and IoU against ground truth.</p>
-      </div>
-      <div>
-        <h3>Local and portable</h3>
-        <p>One command to run. Export to COCO and YOLO, and load your own
-          fine-tuned weights as the tool learns your domain.</p>
+      <ol class="steps">
+        <li>
+          <span class="step-n">01</span>
+          <h3>Create a project, define your labels</h3>
+          <p>Name a project and pick a starter set — traffic, retail, histology,
+            documents, aerial — or start blank. Add, rename, recolor or remove
+            classes freely. Labels live in the project, never hard-coded, so any
+            image domain works.</p>
+        </li>
+        <li>
+          <span class="step-n">02</span>
+          <h3>Upload any images</h3>
+          <p>Drop in your image set. Thumbnails line the sidebar so you can see
+            what's labelled and jump between frames at a glance.</p>
+        </li>
+        <li>
+          <span class="step-n">03</span>
+          <h3>Let the detector propose</h3>
+          <p>An open-vocabulary detector (GroundingDINO) proposes boxes for your
+            own label names — including classes it was never trained on. Pre-annotate
+            one image or the whole project in a batch.</p>
+        </li>
+        <li>
+          <span class="step-n">04</span>
+          <h3>Turn a click into a mask</h3>
+          <p>Need pixels, not boxes? SAM turns a single click — or an existing
+            box — into a precise segmentation mask you can nudge and refine.</p>
+        </li>
+        <li>
+          <span class="step-n">05</span>
+          <h3>Review — accept, edit, reject</h3>
+          <p>Walk the proposals with power tools: filter to just AI suggestions,
+            accept-all or reject-all, flash to any annotation, and switch class
+            with number keys. You confirm every label that ships.</p>
+        </li>
+        <li>
+          <span class="step-n">06</span>
+          <h3>Measure, then export</h3>
+          <p>An in-app scorecard shows the AI's share, accept rate and clicks saved —
+            evidence, not a claim. Export to COCO, YOLO or Pascal VOC, and load your
+            own fine-tuned weights to specialise on your domain.</p>
+        </li>
+      </ol>
+      <div class="how-why">
+        <div>
+          <h3>Manual and AI-assisted</h3>
+          <p>Draw by hand or let the models take the first pass. The two paths use
+            the same canvas, so you can mix them image by image.</p>
+        </div>
+        <div>
+          <h3>Measured, not guessed</h3>
+          <p>Every annotation is counted and, where you have ground truth, scored
+            with mAP and IoU — so "AI helped" becomes a number.</p>
+        </div>
+        <div>
+          <h3>Local and portable</h3>
+          <p>One command to run, nothing leaves your machine, and the exports drop
+            straight into standard training pipelines.</p>
+        </div>
       </div>
     </section>
   </div>
 
   <script>
-    const thumb = (task) => {
+    // Per-domain line icons (blueprint-blue / amber / green), so each template
+    // card reads at a glance instead of a generic placeholder.
+    const ICONS = {
+      blank:
+        '<rect x="41" y="20" width="36" height="40" rx="3" fill="none" stroke="#9aa7b2" stroke-width="2" stroke-dasharray="4 3"/>' +
+        '<path d="M59 30v20M49 40h20" stroke="#2a5bd7" stroke-width="2.6" stroke-linecap="round"/>',
+      everyday_objects:
+        '<rect x="28" y="24" width="30" height="24" rx="2" fill="rgba(42,91,215,.1)" stroke="#2a5bd7" stroke-width="2"/>' +
+        '<rect x="63" y="38" width="26" height="22" rx="2" fill="none" stroke="#c67d1a" stroke-width="2" stroke-dasharray="4 3"/>' +
+        '<rect x="44" y="50" width="22" height="16" rx="2" fill="rgba(27,138,95,.12)" stroke="#1b8a5f" stroke-width="1.8"/>',
+      traffic:
+        '<path d="M30 50h58v-9q0-4-4-4H64l-6-8H45q-4 0-5 4l-3 8h-3q-4 0-4 4z" fill="rgba(42,91,215,.1)" stroke="#2a5bd7" stroke-width="2" stroke-linejoin="round"/>' +
+        '<circle cx="45" cy="52" r="6" fill="#eef2fb" stroke="#2a5bd7" stroke-width="2"/>' +
+        '<circle cx="75" cy="52" r="6" fill="#eef2fb" stroke="#2a5bd7" stroke-width="2"/>',
+      retail:
+        '<path d="M44 24h9v7l4 6v25H40V37l4-6z" fill="rgba(42,91,215,.1)" stroke="#2a5bd7" stroke-width="2" stroke-linejoin="round"/>' +
+        '<rect x="62" y="40" width="24" height="24" rx="2" fill="none" stroke="#c67d1a" stroke-width="2" stroke-dasharray="4 3"/>',
+      medical_histology:
+        '<circle cx="47" cy="37" r="12" fill="rgba(42,91,215,.08)" stroke="#2a5bd7" stroke-width="2"/><circle cx="47" cy="37" r="4" fill="#2a5bd7"/>' +
+        '<circle cx="72" cy="48" r="10" fill="rgba(27,138,95,.1)" stroke="#1b8a5f" stroke-width="2"/><circle cx="72" cy="48" r="3.5" fill="#1b8a5f"/>' +
+        '<circle cx="56" cy="58" r="7" fill="none" stroke="#c67d1a" stroke-width="1.8" stroke-dasharray="3 2"/>',
+      documents:
+        '<rect x="42" y="18" width="34" height="44" rx="2" fill="#fff" stroke="#2a5bd7" stroke-width="2"/>' +
+        '<path d="M48 28h22M48 35h22M48 49h22" stroke="#9aa7b2" stroke-width="2" stroke-linecap="round"/>' +
+        '<rect x="47" y="40" width="20" height="6" fill="none" stroke="#c67d1a" stroke-width="1.6" stroke-dasharray="3 2"/>',
+      agriculture:
+        '<path d="M40 58q0-28 37-33q5 30-37 33z" fill="rgba(27,138,95,.14)" stroke="#1b8a5f" stroke-width="2" stroke-linejoin="round"/>' +
+        '<path d="M42 56q17-13 33-28" stroke="#1b8a5f" stroke-width="1.6" fill="none"/>',
+      wildlife:
+        '<ellipse cx="59" cy="52" rx="11" ry="9" fill="rgba(42,91,215,.1)" stroke="#2a5bd7" stroke-width="2"/>' +
+        '<circle cx="45" cy="38" r="4.2" fill="#2a5bd7"/><circle cx="55" cy="31" r="4.2" fill="#2a5bd7"/>' +
+        '<circle cx="66" cy="31" r="4.2" fill="#2a5bd7"/><circle cx="75" cy="39" r="4.2" fill="#2a5bd7"/>',
+      safety_ppe:
+        '<path d="M39 51a20 20 0 0 1 40 0z" fill="rgba(198,125,26,.12)" stroke="#c67d1a" stroke-width="2" stroke-linejoin="round"/>' +
+        '<path d="M32 51h54" stroke="#c67d1a" stroke-width="2.4" stroke-linecap="round"/>' +
+        '<path d="M59 29v7M49 32l2.5 6M69 32l-2.5 6" stroke="#c67d1a" stroke-width="2" stroke-linecap="round"/>',
+      aerial:
+        '<rect x="33" y="24" width="18" height="18" fill="rgba(42,91,215,.1)" stroke="#2a5bd7" stroke-width="2"/>' +
+        '<rect x="67" y="28" width="20" height="14" fill="none" stroke="#c67d1a" stroke-width="2" stroke-dasharray="4 3"/>' +
+        '<rect x="40" y="52" width="14" height="14" fill="rgba(27,138,95,.12)" stroke="#1b8a5f" stroke-width="1.8"/>' +
+        '<path d="M59 18v48" stroke="#9aa7b2" stroke-width="3" stroke-dasharray="4 4"/>',
+      steel_defects:
+        '<rect x="33" y="22" width="52" height="36" rx="2" fill="rgba(42,91,215,.05)" stroke="#2a5bd7" stroke-width="2"/>' +
+        '<path d="M39 40l8-7 7 9 10-11 8 11 6-5" stroke="#c67d1a" stroke-width="2" fill="none" stroke-linejoin="round"/>' +
+        '<path d="M45 52l7-5 8 6" stroke="#1b8a5f" stroke-width="1.8" fill="none"/>',
+    };
+    const thumb = (id, task) => {
       const box = '<rect x="18" y="20" width="40" height="30" rx="2" fill="rgba(42,91,215,.1)" stroke="#2a5bd7" stroke-width="2"/>';
-      const box2 = '<rect x="66" y="34" width="34" height="30" rx="2" fill="none" stroke="#c67d1a" stroke-width="2" stroke-dasharray="5 3"/>';
       const mask = '<polygon points="30,30 58,22 70,52 44,64 26,50" fill="rgba(27,138,95,.18)" stroke="#1b8a5f" stroke-width="2"/>';
-      const empty = '<path d="M40 44h38M59 25v38" stroke="#9aa7b2" stroke-width="2" stroke-linecap="round"/>';
-      const inner = task === "segment" ? mask : task === "both" ? box + mask
-                   : task === "detect" ? box + box2 : empty;
+      const inner = ICONS[id] || (task === "segment" ? mask : box);
       return '<svg class="tpl-svg" viewBox="0 0 118 80" preserveAspectRatio="xMidYMid meet">' +
         '<g stroke="#9aa7b2" stroke-width="1.2" fill="none"><path d="M6 6h10M6 6v10"/><path d="M112 74h-10M112 74v-10"/></g>' +
-        inner + '</svg>';
+        inner +
+        '<line class="tpl-scan" x1="8" y1="8" x2="8" y2="72" stroke="#2a5bd7" stroke-width="2" stroke-linecap="round"/>' +
+        '</svg>';
     };
 
     async function createProject(template) {
@@ -130,7 +240,7 @@
         card.onclick = () => createProject(p);
         const n = (p.classes || []).length;
         card.innerHTML =
-          '<div class="tpl-thumb">' + thumb(p.task) + '</div>' +
+          '<div class="tpl-thumb">' + thumb(p.id, p.task) + '</div>' +
           '<div class="tpl-body"><h3>' + p.name + '</h3><p>' + p.description + '</p>' +
           '<div class="tpl-tags"><span class="tag">' + (p.task || 'both') + '</span>' +
           '<span class="tag">' + (n ? n + ' starter labels' : 'no labels') + '</span></div></div>';

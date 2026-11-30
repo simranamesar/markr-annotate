@@ -102,9 +102,60 @@ select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
     var(--surface);
   box-shadow: var(--shadow); overflow: hidden;
 }
-.hero-art .placeholder-tag {
-  position: absolute; bottom: 10px; right: 12px; color: var(--ink-3);
-  font-size: 11px; font-family: var(--mono);
+/* hero art: a continuous annotation loop — boxes draw in, labels follow,
+   the whole scene holds, fades, and repeats (respects reduced-motion) */
+.hero-svg .an-draw,
+.hero-svg .an-fade,
+.hero-svg .an-fill { animation-duration: 6s; animation-iteration-count: infinite; animation-timing-function: ease; }
+
+/* confirmed box: stroke draws itself in every cycle */
+.hero-svg .an-draw { stroke-dasharray: 100; stroke-dashoffset: 100; opacity: 0;
+  animation-name: heroDraw; animation-timing-function: cubic-bezier(.65,0,.35,1); }
+@keyframes heroDraw {
+  0%   { stroke-dashoffset: 100; opacity: 0; }
+  3%   { opacity: 1; }
+  20%  { stroke-dashoffset: 0; }
+  90%  { stroke-dashoffset: 0; opacity: 1; }
+  96%  { opacity: 0; }
+  100% { stroke-dashoffset: 100; opacity: 0; }
+}
+
+/* proposed box: marching-ants, perpetually "awaiting review" */
+.hero-svg .an-march { animation: heroMarch 1s linear infinite; }
+@keyframes heroMarch { to { stroke-dashoffset: -20; } }
+
+/* elements fade in at their cue, hold, then fade out before the loop restarts */
+.hero-svg .an-fade, .hero-svg .an-fill { opacity: 0; }
+.hero-svg .an-0 { animation-name: heroCycle0; }   /* measurement ticks – first */
+.hero-svg .an-1 { animation-name: heroCycle1; }   /* confirmed fill – with the box */
+.hero-svg .an-2 { animation-name: heroCycle2; }   /* car label + mask – after box draws */
+.hero-svg .an-3 { animation-name: heroCycle3; }   /* proposed box + chip – last */
+@keyframes heroCycle0 { 0%,1%{opacity:0} 8%{opacity:1} 91%{opacity:1} 97%,100%{opacity:0} }
+@keyframes heroCycle1 { 0%,6%{opacity:0} 16%{opacity:1} 91%{opacity:1} 97%,100%{opacity:0} }
+@keyframes heroCycle2 { 0%,22%{opacity:0} 32%{opacity:1} 91%{opacity:1} 97%,100%{opacity:0} }
+@keyframes heroCycle3 { 0%,34%{opacity:0} 44%{opacity:1} 91%{opacity:1} 97%,100%{opacity:0} }
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-svg .an-draw { stroke-dashoffset: 0; opacity: 1; animation: none; }
+  .hero-svg .an-march { animation: none; }
+  .hero-svg .an-fade, .hero-svg .an-fill { opacity: 1; animation: none; }
+}
+
+/* template-card diagrams: the dashed (proposed) strokes march continuously —
+   a subtle, always-on "live proposal" shimmer. The louder detector "scan"
+   line stays off until a card is hovered, so the gallery isn't noisy. */
+.tpl-svg [stroke-dasharray] { animation: heroMarch 1.1s linear infinite; }
+.tpl-svg .tpl-scan { opacity: 0; }
+@keyframes tplScan {
+  0%   { transform: translateX(0);    opacity: 0; }
+  15%  { opacity: .6; }
+  85%  { opacity: .6; }
+  100% { transform: translateX(100px); opacity: 0; }
+}
+.tpl-card:hover .tpl-scan { animation: tplScan 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .tpl-svg [stroke-dasharray] { animation: none; }
+  .tpl-card:hover .tpl-scan { animation: none; opacity: 0; }
 }
 
 /* template gallery ("start a project") */
@@ -131,14 +182,22 @@ select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .tpl-tags { display: flex; gap: 6px; margin-top: 4px; }
 .tag { font-size: 11px; color: var(--ink-2); background: var(--surface-3); border-radius: 4px; padding: 2px 8px; }
 
-.capabilities {
-  max-width: 1180px; margin: 0 auto; width: 100%; padding: 28px 32px 64px;
-  display: grid; grid-template-columns: repeat(3, 1fr); gap: 36px; border-top: 1px solid var(--line);
-}
-.capabilities > div { padding-top: 26px; }
-.capabilities h3 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
-.capabilities p { margin: 0; color: var(--ink-2); font-size: 13.5px; }
-.capabilities .tick { color: var(--accent); }
+/* "How it works" — a real numbered workflow, then three differentiators */
+.how { max-width: 1180px; margin: 0 auto; width: 100%; padding: 44px 32px 72px;
+  border-top: 1px solid var(--line); }
+.how-head { max-width: 640px; margin-bottom: 30px; }
+.how-head h2 { margin: 0 0 7px; font-size: 23px; font-weight: 700; letter-spacing: -.015em; color: var(--ink); }
+.how-head p { margin: 0; color: var(--ink-2); font-size: 15px; line-height: 1.5; }
+.steps { list-style: none; margin: 0 0 8px; padding: 0;
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 30px 40px; }
+.steps li { padding-top: 15px; border-top: 2px solid var(--line); }
+.step-n { font-family: var(--mono); font-size: 12px; font-weight: 600; letter-spacing: .04em; color: var(--accent); }
+.steps h3 { margin: 7px 0 6px; font-size: 15px; font-weight: 600; color: var(--ink); }
+.steps p { margin: 0; color: var(--ink-2); font-size: 13px; line-height: 1.55; }
+.how-why { margin-top: 48px; padding-top: 28px; border-top: 1px solid var(--line);
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 36px; }
+.how-why h3 { margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--ink); }
+.how-why p { margin: 0; color: var(--ink-2); font-size: 13px; line-height: 1.55; }
 
 /* ===================== app shell ===================== */
 .app { display: flex; flex-direction: column; height: 100vh; }
@@ -244,6 +303,15 @@ canvas { background: #fff; box-shadow: var(--shadow); max-width: 100%; }
 .readout .metric .v { font-family: var(--mono); font-size: 20px; font-weight: 500; }
 .readout .metric .k { font-size: 11px; color: var(--ink-3); }
 
+/* dataset health */
+.health-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.health-list li { font-size: 12px; line-height: 1.4; padding-left: 18px; position: relative; }
+.health-list li.warn { color: var(--caution); }
+.health-list li.warn::before { content: "!"; position: absolute; left: 0; top: -1px;
+  width: 13px; height: 13px; border-radius: 50%; background: var(--caution); color: #fff;
+  font-size: 10px; font-weight: 700; text-align: center; line-height: 13px; }
+.health-list li.ok { color: var(--good); padding-left: 0; }
+
 /* study */
 details > summary { cursor: pointer; color: var(--ink-2); font-size: 12.5px; margin-bottom: 8px; }
 .study-live { border: 1px solid #c3d4fb; background: var(--accent-wash); border-radius: var(--radius); padding: 12px; }
@@ -271,8 +339,12 @@ details > summary { cursor: pointer; color: var(--ink-2); font-size: 12.5px; mar
 
 @media (max-width: 900px) {
   .hero { grid-template-columns: 1fr; }
-  .capabilities { grid-template-columns: 1fr; gap: 0; }
-  .capabilities > div { border-top: 1px solid var(--line-2); }
+  .steps { grid-template-columns: 1fr; gap: 0; }
+  .steps li { border-top: 1px solid var(--line-2); margin-top: 0; }
+  .steps li:first-child { border-top: 2px solid var(--line); }
+  .how-why { grid-template-columns: 1fr; gap: 0; }
+  .how-why > div { padding-top: 18px; }
+  .how-why > div + div { border-top: 1px solid var(--line-2); }
   .workspace { grid-template-columns: 1fr; grid-template-rows: auto 1fr auto; }
   .panel.left, .panel.right { max-height: 180px; }
 }
@@ -305,6 +377,8 @@ details > summary { cursor: pointer; color: var(--ink-2); font-size: 12.5px; mar
 .keyhint { font-family: var(--mono); font-size: 10px; color: var(--ink-3);
   background: var(--surface-3); border-radius: 3px; padding: 0 4px; margin-left: 2px; }
 .label-right { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.label-words { padding: 0 4px; line-height: 1; color: var(--ink-3); }
+.label-words.has-prompt { color: var(--accent); font-weight: 700; }
 .label-count { font-family: var(--mono); font-size: 11px; color: var(--ink-2);
   background: var(--surface-3); border-radius: 10px; padding: 1px 7px; min-width: 20px; text-align: center; }
 
