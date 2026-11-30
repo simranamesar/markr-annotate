@@ -1,0 +1,3 @@
+arch,mAP_50,mAP_50_95,params_M,train_sec
+faster_rcnn,0.7753,0.4203,41.3,740.2
+retinanet,0.648,0.3168,36.5,679.9

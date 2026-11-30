@@ -1,0 +1,7 @@
+class,AP_50,AP_50_95,gt_boxes
+scratches,0.9601,0.5932,132
+patches,0.9186,0.5972,131
+inclusion,0.8572,0.4210,195
+pitted_surface,0.8269,0.4634,81
+rolled-in_scale,0.6676,0.2868,140
+crazing,0.4348,0.1447,146

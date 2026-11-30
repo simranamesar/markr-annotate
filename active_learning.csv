@@ -1,0 +1,11 @@
+strategy,round,n_labeled,mAP_50
+random,0,40,0.1041
+random,1,80,0.278
+random,2,120,0.3639
+random,3,160,0.5102
+random,4,200,0.4572
+uncertainty,0,40,0.0944
+uncertainty,1,80,0.1851
+uncertainty,2,120,0.2688
+uncertainty,3,160,0.2803
+uncertainty,4,200,0.3311
