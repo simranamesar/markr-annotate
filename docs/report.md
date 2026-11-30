@@ -3,8 +3,16 @@
 **AI Vision project report — SRH Hochschule Heidelberg**
 Author: simranamesar · Date: November 2026
 
-> Draft. Figures marked ⟨TODO⟩ are filled from the full-data datalab run.
-> Current numbers are from a first run on a ~239-image subset of NEU-DET.
+## Resources and links
+
+- **Source code (GitHub):** https://github.com/simranamesar/markr-annotate
+- **Annotated dataset (COCO + images):** https://huggingface.co/datasets/samesar/markr-annotated-dataset — 10 images, 34 boxes, 8 classes (`markr-dataset.zip`)
+- **Models**
+  - *Pretrained, downloaded and run locally (permitted building blocks):*
+    - SAM — click-to-mask segmentation: https://huggingface.co/facebook/sam-vit-base
+    - GroundingDINO — open-vocabulary detection: https://huggingface.co/IDEA-Research/grounding-dino-tiny
+    - Faster R-CNN / RetinaNet — torchvision COCO-pretrained backbones
+  - *Fine-tuned by us (our model-training contribution):* defect detector (Faster R-CNN head retrained on NEU-DET, 0→0.778 mAP@0.5) — https://huggingface.co/samesar/markr-neu-det-detector (`weights/neu_det.pth`)
 
 ## Abstract
 
@@ -151,16 +159,30 @@ The COCO detector detects **no** defects (they are not COCO classes), so the
 detector. Training converges smoothly (holdout mAP@0.5 by epoch: 0.741 @3,
 0.772 @6, 0.777 @9, 0.772 @12); the best checkpoint (epoch 9) is saved and served.
 
-**Per-class breakdown** ⟨TODO: paste from `scripts/per_class_ap.py`⟩. Overall mAP
-hides per-defect difficulty, so we report AP per class on the same holdout:
+**Per-class breakdown** (`scripts/per_class_ap.py`, same holdout). Overall mAP
+hides large per-defect differences:
 
 | class | AP@0.5 | AP@0.5:0.95 | GT boxes |
 |---|---|---|---|
-| ⟨…⟩ | ⟨…⟩ | ⟨…⟩ | ⟨…⟩ |
+| scratches | 0.960 | 0.593 | 132 |
+| patches | 0.919 | 0.597 | 131 |
+| inclusion | 0.857 | 0.421 | 195 |
+| pitted_surface | 0.827 | 0.463 | 81 |
+| rolled-in_scale | 0.668 | 0.287 | 140 |
+| crazing | 0.435 | 0.145 | 146 |
+| **overall** | **0.778** | **0.418** | — |
 
-We expect the visually distinctive defects (e.g. patches, inclusion) to score
-highest and the low-contrast / texture-like ones (crazing, rolled-in scale) to
-lag — a difference that motivates the failure-case analysis in §5.7.
+The spread is wide: well-defined, high-contrast defects with clear boundaries —
+**scratches** (0.960) and **patches** (0.919) — are nearly solved, while
+**crazing** (0.435) is by far the hardest. That is expected: crazing is a faint,
+low-contrast network of hairline cracks spread across the surface, so its extent
+is ambiguous and axis-aligned boxes fit it poorly; **rolled-in scale** (0.668) is
+hard for the same reason. The gap is not a data-imbalance artifact — crazing has
+146 GT boxes, more than patches (131) — it is genuine visual difficulty. The
+mAP@0.5:0.95 column shows the same ranking but lower absolute values, i.e. even
+when the model finds a defect, tight localization of the diffuse classes is hard.
+This directly motivates the failure cases in §5.7 and suggests crazing /
+rolled-in scale as the priority for more labeled data or a segmentation head.
 
 ### 5.2 Data scaling — mAP vs amount of labeled data
 

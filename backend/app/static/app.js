@@ -62,6 +62,7 @@ async function init() {
   document.getElementById("undo").onclick = undoLast;
   document.getElementById("delete-sel").onclick = deleteSelected;
   document.getElementById("preannotate").onclick = preAnnotate;
+  document.getElementById("mask-boxes").onclick = maskBoxes;
   document.getElementById("mode").onchange = e => { effort.mode = e.target.value; };
   document.getElementById("upload").onchange = handleUpload;
   document.getElementById("empty-upload").onclick = () => document.getElementById("upload").click();
@@ -372,6 +373,8 @@ async function checkModel() {
     if (dot) dot.classList.toggle("on", modelOK);
   } catch { modelOK = false; }
   document.getElementById("preannotate").disabled = !modelOK;
+  const mb = document.getElementById("mask-boxes");
+  if (mb) mb.disabled = !modelOK;
   const smartBtn = document.querySelector('[data-tool="smart"]');
   if (smartBtn) { smartBtn.disabled = !modelOK; smartBtn.title =
     modelOK ? "AI click-to-mask" : "model service offline"; }
@@ -562,14 +565,49 @@ async function preAnnotate() {
   }
 }
 
+// Turn every box on the image into a SAM mask (box-prompted). Lets pre-annotate
+// effectively produce masks: detect boxes, then one pass fills a mask per box.
+async function maskBoxes() {
+  if (!image) return;
+  if (!modelOK) { toast("Masks need the model service running", "err"); return; }
+  const boxOnly = annotations.filter(a => a.bbox && !(a.segmentation && a.segmentation.length));
+  if (!boxOnly.length) { toast("No box-only annotations on this image to mask", "err"); return; }
+  const btn = document.getElementById("mask-boxes");
+  btn.disabled = true; btn.textContent = "Masking…";
+  const t0 = performance.now();
+  try {
+    const res = await fetch(`api/images/${image.id}/mask_boxes`, { method: "POST" });
+    if (!res.ok) throw new Error(await res.text());
+    const data = await res.json();
+    logEvent({ image_id: image.id, type: "mask_boxes", mode: "assisted",
+               t_start: t0 / 1000, t_end: performance.now() / 1000,
+               meta: { masked: data.count } });
+    annotations = await (await fetch(`api/images/${image.id}/annotations`)).json();
+    redraw(); renderAnnList();
+    toast(data.count ? `Masked ${data.count} box${data.count > 1 ? "es" : ""}` : "Nothing to mask",
+          data.count ? "ok" : "err");
+  } catch (err) {
+    toast("Masking failed: " + err.message, "err");
+  } finally {
+    btn.disabled = !modelOK; btn.textContent = "Masks from boxes";
+  }
+}
+
 // ---------------- AI: review queue (active learning) ----------------
 async function reviewQueue() {
   if (!image) return;
   if (!modelOK) { toast("Model offline — can't score uncertainty", "err"); return; }
+  // Uncertainty ranking needs a real detector; the open-vocab prompt model
+  // isn't in the registry, so fall back to a real detector for scoring.
+  let scoreModel = currentModel;
+  if (scoreModel === "open_vocab") {
+    scoreModel = [...document.getElementById("model-select").options]
+      .map(o => o.value).find(v => v !== "open_vocab") || "coco";
+  }
   const btn = document.getElementById("queue-btn");
   btn.disabled = true; btn.textContent = "Scoring…";
   try {
-    const r = await fetch(`api/queue?model=${encodeURIComponent(currentModel)}${pq("&")}`, { method: "POST" });
+    const r = await fetch(`api/queue?model=${encodeURIComponent(scoreModel)}${pq("&")}`, { method: "POST" });
     if (!r.ok) throw new Error(await r.text());
     const { queue } = await r.json();
     queueOrder = queue.map(q => q.image_id);

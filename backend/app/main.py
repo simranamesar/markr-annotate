@@ -53,7 +53,16 @@ app = FastAPI(title="Markr — AI-Assisted Image Annotation", lifespan=lifespan)
 
 
 def _resolve_project(project_id: int | None) -> int:
-    return project_id if project_id is not None else db.default_project_id()
+    # Fall back to the default project when the id is missing or stale (e.g. a
+    # bookmarked ?project= that was since deleted), so uploads never hit a
+    # foreign-key error against a project that no longer exists.
+    if project_id is not None:
+        conn = db.get_conn()
+        exists = conn.execute("SELECT 1 FROM projects WHERE id=?", (project_id,)).fetchone()
+        conn.close()
+        if exists:
+            return project_id
+    return db.default_project_id()
 
 
 # ---------------- Projects ----------------
@@ -546,6 +555,43 @@ def segment_image(image_id: int, body: SegmentBody):
     except assist_client.ModelUnavailable as e:
         raise HTTPException(503, f"model service unavailable: {e}")
     return {"polygons": polys}
+
+
+@app.post("/api/images/{image_id}/mask_boxes")
+def mask_boxes(image_id: int, only_proposals: bool = False):
+    """Turn each box annotation on this image into a SAM mask (box-prompted).
+
+    This makes pre-annotation effectively produce masks, not just boxes: run the
+    detector/open-vocab to get boxes, then one pass here fills a SAM mask for each
+    box. SAM is prompted with the box, so no clicking is needed.
+    """
+    row = _image_row(image_id)
+    conn = db.get_conn()
+    q = "SELECT * FROM annotations WHERE image_id=? AND bbox IS NOT NULL"
+    if only_proposals:
+        q += " AND status='proposed'"
+    rows = conn.execute(q, (image_id,)).fetchall()
+    conn.close()
+    targets = [db.parse_json_fields(dict(r), ["bbox", "segmentation"]) for r in rows]
+    targets = [d for d in targets if d.get("bbox") and not d.get("segmentation")]
+    if not targets:
+        return {"masked": [], "count": 0, "message": "no box-only annotations to mask"}
+    try:
+        assist_client.embed(image_id, _image_bytes(row), row["filename"])
+        conn = db.get_conn()
+        masked = []
+        for d in targets:
+            polys = assist_client.segment(image_id, None, None, d["bbox"])
+            if not polys:
+                continue
+            conn.execute("UPDATE annotations SET segmentation=?, updated_at=? WHERE id=?",
+                         (json.dumps(polys), db.now(), d["id"]))
+            masked.append(d["id"])
+        conn.commit()
+        conn.close()
+    except assist_client.ModelUnavailable as e:
+        raise HTTPException(503, f"model service unavailable: {e}")
+    return {"masked": masked, "count": len(masked)}
 
 
 # ---------------- Study mode ----------------
