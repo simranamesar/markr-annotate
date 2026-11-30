@@ -119,6 +119,7 @@ def init_db() -> None:
         """
     )
     _migrate_to_projects(cur)
+    _repair_annotations_fk(cur)
     # Ensure at least one project exists so the app has somewhere to put labels.
     # No classes are seeded: a fresh project has an empty, user-owned vocabulary.
     if cur.execute("SELECT COUNT(*) FROM projects").fetchone()[0] == 0:
@@ -137,6 +138,47 @@ def default_project_id() -> int:
     return row["id"] if row else 1
 
 
+def _repair_annotations_fk(cur) -> None:
+    """Self-heal DBs broken by the old migration bug.
+
+    Earlier versions renamed `classes` -> `classes_old` without
+    `legacy_alter_table`, which repointed `annotations.class_id`'s foreign key at
+    `classes_old` before that table was dropped — so every annotation insert
+    failed with "no such table: classes_old". If we detect that dangling
+    reference in the stored `annotations` schema, rebuild the table with the
+    correct FK, preserving all rows.
+    """
+    row = cur.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='annotations'"
+    ).fetchone()
+    if not row or not row["sql"] or "classes_old" not in row["sql"]:
+        return
+    cur.execute("PRAGMA foreign_keys=OFF")
+    cur.execute("PRAGMA legacy_alter_table=ON")
+    cur.executescript(
+        """
+        ALTER TABLE annotations RENAME TO annotations_broken;
+        CREATE TABLE annotations (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            image_id     INTEGER NOT NULL REFERENCES images(id) ON DELETE CASCADE,
+            class_id     INTEGER NOT NULL REFERENCES classes(id),
+            bbox         TEXT NOT NULL,
+            segmentation TEXT,
+            source       TEXT NOT NULL DEFAULT 'manual',
+            confidence   REAL,
+            status       TEXT NOT NULL DEFAULT 'confirmed',
+            round        INTEGER NOT NULL DEFAULT 0,
+            created_at   REAL NOT NULL,
+            updated_at   REAL NOT NULL
+        );
+        INSERT INTO annotations SELECT * FROM annotations_broken;
+        DROP TABLE annotations_broken;
+        """
+    )
+    cur.execute("PRAGMA legacy_alter_table=OFF")
+    cur.execute("PRAGMA foreign_keys=ON")
+
+
 def _migrate_to_projects(cur) -> None:
     """Upgrade an older DB (global classes/images, pre-projects) in place.
 
@@ -152,6 +194,11 @@ def _migrate_to_projects(cur) -> None:
         cur.execute("INSERT INTO projects (name, task, created_at) VALUES (?,?,?)",
                     (DEFAULT_PROJECT_NAME, "both", now()))
         pid = cur.lastrowid
+        # legacy_alter_table=ON so RENAME does NOT rewrite the foreign-key
+        # references in *other* tables (annotations.class_id). Without it, modern
+        # SQLite repoints annotations' FK at `classes_old`, which we then drop,
+        # leaving every annotation insert failing with "no such table: classes_old".
+        cur.execute("PRAGMA legacy_alter_table=ON")
         cur.executescript(
             """
             ALTER TABLE classes RENAME TO classes_old;
@@ -169,6 +216,7 @@ def _migrate_to_projects(cur) -> None:
             "INSERT INTO classes (id, project_id, name, coco_id)"
             " SELECT id, ?, name, coco_id FROM classes_old", (pid,))
         cur.execute("DROP TABLE classes_old")
+        cur.execute("PRAGMA legacy_alter_table=OFF")
         if "project_id" not in cols("images"):
             cur.execute("ALTER TABLE images ADD COLUMN project_id INTEGER")
             cur.execute("UPDATE images SET project_id=? WHERE project_id IS NULL", (pid,))

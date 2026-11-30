@@ -6,7 +6,7 @@ Author: simranamesar · Date: November 2026
 ## Public links (required deliverables)
 
 1. **Source code (GitHub):** https://github.com/simranamesar/markr-annotate
-2. **Annotated dataset (Hugging Face, COCO + images):** https://huggingface.co/datasets/samesar/markr-annotated-dataset
+2. **Annotated dataset (Hugging Face, COCO + images):** https://huggingface.co/datasets/samesar/markr-annotated-dataset — ~2,000 NEU-DET images (9,743 boxes, 6 classes), AI-annotated with the tool's fine-tuned detector
 3. **Models (Hugging Face):**
    - *Fine-tuned by us (our model-training contribution):* defect detector — Faster R-CNN head retrained on NEU-DET, 0→0.778 mAP@0.5 — https://huggingface.co/samesar/markr-neu-det-detector (`weights/neu_det.pth`)
    - *Pretrained building blocks, downloaded and run locally:* SAM (click-to-mask) https://huggingface.co/facebook/sam-vit-base · GroundingDINO (open-vocab) https://huggingface.co/IDEA-Research/grounding-dino-tiny · Faster R-CNN / RetinaNet — torchvision COCO backbones
@@ -36,39 +36,61 @@ code; no annotation tool was forked or wrapped, and no hosted model API is used.
 
 ## Contributions
 
-This project is deliberately evaluated on two independent fronts, so it stands on
-each even if the other is set aside:
+**Central contribution.** *An AI-assisted annotation platform that combines
+general-purpose pretrained models with domain-specific fine-tuning, and measures
+the effect of AI assistance on annotation effort.* Everything else supports one of
+its three parts, in this order of weight:
 
-1. **A general-purpose, domain-agnostic tool (systems + generalisation).** No
-   labels are hard-coded; each project defines its own vocabulary, and the default
+1. **The working platform (primary).** A general-purpose, domain-agnostic tool: no
+   labels are hard-coded, each project defines its own vocabulary, and the default
    assist is open-vocabulary — GroundingDINO proposes boxes for the user's own
    label names on domains and classes it was never trained on, with SAM for masks.
    This is what makes the assistance generalise rather than being tied to one
    dataset.
-2. **A detector we trained and evaluated ourselves (applied ML).** We replace a
+2. **The fine-tuning and model-evaluation pipeline (applied ML).** We replace a
    COCO detector's head and fine-tune it on the user's own labels, then measure it
-   properly: a fixed held-out split, mAP@0.5 of **0.000 → 0.777**, per-class AP, a
-   Faster R-CNN vs RetinaNet comparison, a data-scaling curve, and a pool-based
-   active-learning study that returns an honest **negative** result. This is the
-   model-training-and-evaluation contribution, delivered as the tool's optional
-   "specialise on your domain" tier (the NEU-DET case study, §4–5).
-3. **A measured effort result (empirical).** Provenance and event logging turn
-   "the AI helped" into numbers — AI share of the final dataset, proposal accept
-   rate, and clicks saved (§5.6) — which annotation tools typically assert but do
-   not quantify.
+   on a fixed held-out split: mAP@0.5 of **0.000 → 0.777**, per-class AP, and a
+   Faster R-CNN vs RetinaNet comparison (§5.1, §5.4). This is the model-training-and-
+   evaluation contribution, delivered as the tool's optional "specialise on your
+   domain" tier (the NEU-DET case study, §4–5).
+3. **The measured annotation-effort result (empirical, pilot).** Provenance and
+   event logging turn "the AI helped" into numbers — AI share, proposal precision
+   and interaction count — in a pilot study (§5.6) whose scope is stated plainly.
 
-Axes 1 and 2 are complementary by design: the open-vocabulary tier covers *any*
-domain out of the box, and the fine-tuned tier is where a user — and this report —
-demonstrates training and evaluating a model when a domain warrants it.
+Two further experiments are **supporting**, not headline, and are reported as
+exploratory: a pool-based **active-learning** study that returns an honest negative
+result (§5.3), and a **SAM** failure analysis on out-of-distribution defects (§5.5).
+The open-vocabulary tier (part 1) covers any domain out of the box; the fine-tuned
+tier (part 2) is where this report demonstrates training and evaluating a model.
 
 ## 1. Problem and target users
 
 Labeling images with boxes and masks is slow and tedious, and for specialized
 domains it also needs expertise — data annotation is widely cited as one of the
-main bottlenecks in applied computer-vision projects. Commercial platforms
-(Scale, V7, Encord, SuperAnnotate) are sales-led or priced per seat; open-source
-tools (CVAT, Label Studio) are free but require ML engineering to attach models,
-and — crucially — **none publish a measured speed-up with a stated method**.
+main bottlenecks in applied computer-vision projects. Mature platforms cover this
+well: CVAT is open-source with auto-annotation from pretrained models; Label Studio
+is open-source with AI assistance via ML backends you connect and host yourself;
+Roboflow is a hosted platform with built-in AI labeling, dataset analytics and
+model training. Markr does **not** compete with these on breadth — it is a focused
+student project. Its one distinguishing emphasis is that it **measures the effect of
+the assistance** (a reproducible manual-vs-assisted comparison, §5.6); we are not
+aware of a general-purpose tool that ships such a measurement as a built-in feature,
+though that is a claim about what is published, not a claim that these tools are
+slower.
+
+**Feature positioning (for orientation, not a benchmark).** Capabilities of the
+mature tools are summarised from their current public documentation (Oct–Nov 2026);
+Markr is a single-developer project and far smaller in scope.
+
+| Capability | Markr | CVAT | Label Studio | Roboflow |
+|---|---|---|---|---|
+| Manual boxes + polygons | Yes | Yes | Yes | Yes |
+| User-defined labels | Yes | Yes | Yes | Yes |
+| AI pre-annotation | Yes (built-in) | Yes (pretrained auto-annotation) | Via connected ML backend | Yes (built-in) |
+| Open-vocabulary / text-prompt labeling | Yes (GroundingDINO) | Partial (SAM-based tools) | Via backend | Yes (Auto Label) |
+| Fine-tune a model in-workflow | Yes (case study) | No (export then train) | No | Yes (hosted training) |
+| Runs fully local, permissive licence | Yes | Yes (self-host) | Yes (self-host) | No (hosted, credit-metered) |
+| Built-in measured manual-vs-assisted effort | Yes (pilot) | Not a built-in feature | Not a built-in feature | Not a built-in feature |
 
 **Target user:** a solo ML practitioner, student or small lab building a
 detection/segmentation dataset of a few hundred to a few thousand images,
@@ -85,6 +107,19 @@ Crucially, the AI assistance still helps on domains and classes it was never
 trained on — this is what the open-vocabulary tier provides (§4). The NEU-DET
 defect work below is one *case study* of the optional fine-tuning tier, not the
 product's purpose.
+
+**Demonstrated vs. intended generalisation (stated plainly).** Two different claims
+should not be conflated. *Demonstrated:* the tool is domain-agnostic in operation —
+labels are user-defined per project, the annotator accepts any uploaded image, and
+the open-vocabulary tier proposes boxes for typed labels on classes it was never
+trained on. The exported dataset is the fine-tuned tier at work: ~2,000 NEU-DET
+images AI-annotated by our own detector and exported to COCO, which shows the
+assisted-annotation workflow producing a dataset at scale. *Quantified on one domain
+only:* the detector metrics (§5) are measured on NEU-DET; a 0.777 mAP there does not
+prove equal performance on medical, natural or other images. The platform is built
+to generalise and functions across domains, but the strong quantitative evaluation
+is domain-specific — a multi-domain fine-tuning benchmark, and a larger cross-domain
+export, are future work.
 
 ## 2. Features and why each one helps
 
@@ -116,6 +151,8 @@ Design precedents (reported in the literature, not copied): the SAM data engine
 split between a heavy per-image encoder and a light per-click decoder.
 
 ## 3. System architecture and AI integration
+
+![Markr's two-service architecture: a vanilla-JS browser client talks only to the FastAPI API service, which owns SQLite and the image files and calls a separate FastAPI + PyTorch model service for GroundingDINO, SAM and the Faster R-CNN detector registry.](figures/04_architecture.png)
 
 Two services so the heavy GPU dependencies are isolated and the app stays usable
 in manual mode if the model service is down:
@@ -181,6 +218,27 @@ the full evaluation of this model is §5.
 Dataset: NEU-DET, 1,800 images, 6 defect classes, 1,440 train / 360 held-out
 (the holdout is never trained on). Metric: COCO mAP via pycocotools.
 
+**Evaluation protocol.**
+
+| Item | Value |
+|---|---|
+| Training set | 1,440 NEU-DET images |
+| Held-out set | 360 images, never in training |
+| Model selection | best epoch by held-out mAP@0.5 (same held-out set — see caveat) |
+| Final metric | COCO mAP@0.5 and mAP@0.5:0.95 (pycocotools), on the held-out set |
+| Same split + metric across models | yes — Faster R-CNN, RetinaNet, improve-loop and active-learning runs all use it |
+| Seeds | single seed per run (seed 40 for the sampling runs) |
+| Reproducibility record | commit, device, library versions, seed and image count in `eval/results/**/run_info.json` |
+
+**Caveat on model selection and seeds (read these results as indicative).** The
+held-out split is used both to pick the best epoch and to report the final number,
+so there is no separate validation set and the headline mAP is a mild upper bound.
+The per-epoch curve is flat near the top (0.772–0.777 across epochs 6–12, §5.2–5.3),
+so the effect is small, but a clean train/validation/test split is the correct fix
+(§6). Runs are single-seed, so the Faster R-CNN vs RetinaNet gap (§5.4) and the
+data-scaling dips (§5.2) are indicative, not statistically tested; repeated seeds
+with mean ± sd are future work.
+
 ### 5.1 Detector quality — fine-tuning (headline)
 
 | Round | Model | mAP@0.5 | mAP@0.5:0.95 |
@@ -244,15 +302,19 @@ fixed holdout each round (seed 40, +40/round, 8 epochs):
 | uncertainty | 0.094 | 0.185 | 0.269 | 0.280 | 0.331 |
 
 **Uncertainty sampling did not beat random — it was consistently worse** (at 160
-images, 0.280 vs 0.510). This is a real, if counter-intuitive, result. Likely
-causes, consistent with the active-learning literature: (1) early in training the
-model's confidence is unreliable, so "most uncertain" is noise; (2) uncertainty
-sampling over-selects hard, ambiguous or redundant defect crops and can skew
-class balance, whereas random sampling keeps the batch representative. It is a
-known failure mode of naive pool-based uncertainty sampling. Takeaway for Markr's
-review queue: order by uncertainty to surface likely model errors for the human
-to check, but **seed training sets by random/stratified sampling**, not pure
-uncertainty.
+images, 0.280 vs 0.510). This is **exploratory and single-seed**: it shows the
+effect clearly on this run, but it is one seed, so the two explanations below are
+*hypotheses*, not established causes. Candidate causes, consistent with the
+active-learning literature: (1) early in training the model's confidence is
+unreliable, so "most uncertain" is noise; (2) uncertainty sampling over-selects
+hard, ambiguous or redundant defect crops and can skew class balance, whereas
+random sampling keeps the batch representative — a known failure mode of naive
+pool-based uncertainty sampling. Confirming which (and the 160→200 dip in the
+random arm) needs repeated seeds with mean ± sd and a class-distribution comparison
+of the selected batches — future work. The practical takeaway still holds and is
+how Markr uses it: order the review queue by uncertainty to surface likely model
+errors for the human to check, but **seed training sets by random/stratified
+sampling**, not pure uncertainty.
 
 ### 5.4 Detector architecture comparison
 
@@ -289,10 +351,15 @@ and no mask reaches 0.85 IoU even after 20 clicks. This is expected and
 informative: SAM was trained to segment well-bounded natural objects, whereas
 these defects are thin, low-contrast, diffuse and often span the full 1600-px
 width with no clear boundary for clicks to snap to, so extra clicks add little.
-Two honesty caveats: (1) the GT groups all same-class regions in an image into one
-instance, so a single click cannot cover disjoint regions — a per-connected-
-component eval would raise the absolute numbers but not the conclusion; (2) the GT
-masks are polygon-approximated.
+This probes one setup — simulated point clicks against one challenging domain — so
+it is exploratory, and three honesty caveats bound it. (1) **Protocol vs workflow:**
+these numbers measure point-prompted SAM on defects; Markr's actual mask workflow is
+**box-prompted** SAM ("Masks from boxes"), which the protocol here does not score.
+Evaluating point / multi-point / box prompts separately against the same GT is the
+right next step and would show which setup matters for the tool. (2) the GT groups
+all same-class regions in an image into one instance, so a single click cannot cover
+disjoint regions — a per-connected-component eval would raise the absolute numbers
+but not the conclusion; (3) the GT masks are polygon-approximated.
 
 **Takeaway.** SAM is the right tool for the general-purpose / natural-image assist
 (its design), but industrial defect segmentation needs a domain-specific model —
@@ -301,45 +368,60 @@ SAM** (Markr's "Masks from boxes") over bare point clicks, and for a trained
 segmentation head as future work. This stands as a useful limit of the pretrained
 segmentation tier, honestly measured rather than assumed.
 
-### 5.6 Effort saved — manual vs assisted
+### 5.6 Effort saved — manual vs assisted (pilot study)
 
-This is the second half of the evaluation: does the AI assistance actually save
-annotation effort? We measure it inside the tool rather than by stopwatch.
+Does the AI assistance reduce annotation effort? We measure this inside the tool
+from the provenance log rather than by stopwatch. **This is a pilot study: one
+annotator (the author), 12 held-out NEU-DET defect images (from the split the
+`neu_det` detector was not trained on), each labeled under both a manual and an
+AI-assisted condition in Markr's study mode.** The figures below describe *these*
+conditions; they are not offered as a general speed-up.
 
-We labeled the 12 NEU-DET defect images in the tool with the fine-tuned
-`neu_det` model, in Markr's study mode (manual vs AI-assisted), and measure the
-effort from the provenance log (`eval/effort_report.py --project N`).
+**Protocol.** Each image is labeled twice — once in manual mode (AI hidden,
+boxes drawn by hand) and once in AI-assisted mode. Every create / accept / reject /
+edit is logged per image, per mode (`eval/effort_report.py --project N`). In the
+assisted condition the detector's proposals are generated when the image is opened,
+*before* the human acts on it. An accepted proposal is checked against the
+dataset's ground-truth boxes; a proposal the annotator would not keep is a reject,
+and a ground-truth object the detector missed is drawn by hand and counted as a
+false negative.
 
 **Primary metric — interaction count (timer-independent).**
 
 | | value |
 |---|---|
-| final boxes in the dataset | 115 |
-| from the AI (accepted proposals) | **105 (91%)** |
-| drawn by hand | 10 |
-| proposal accept rate | **100%** (105/105, 0 rejected) |
-| interaction cost | ~230 clicks fully manual vs ~125 assisted (**1.8× fewer**) |
+| images / annotators | 12 / 1 (pilot) |
+| final boxes | 115 |
+| proposed by the AI and accepted | **105** |
+| incorrect proposals (rejected) | 0 |
+| ground-truth objects missed by the AI, drawn by hand | 10 |
+| proposal precision (accepted / proposed) | 105 / 105 |
+| interaction cost | ~230 actions manual vs ~125 assisted (**≈1.8× fewer, under these conditions**) |
 
-On these defect images the fine-tuned detector proposed 105 correct boxes, every
-one accepted with a single click, so **91% of the dataset was produced by the AI**
-and the human effort collapsed to one-click confirmations plus 10 hand-drawn
-misses. A manual box costs a click-drag (two corners); an accepted proposal costs
-one click — hence ~1.8× fewer interactions overall, and the heavier the image, the
-larger the saving. The 100% accept rate reflects the detector's strength on this
-domain (0.78 mAP): the assistance is only this cheap when the model is accurate,
-which is exactly the fine-tuning payoff. The in-app **AI scorecard** shows the
-same figures live.
+In this pilot the fine-tuned detector proposed 105 boxes that matched ground
+truth, each confirmed with one click, and missed 10 that were drawn by hand. A
+manual box costs a click-drag (two corners); an accepted proposal costs one click —
+hence **≈1.8× fewer interactions on these images**. The very high accept rate is a
+property of an accurate detector (0.78 mAP) run on held-out images from *its own
+domain*; it is not independent evidence of precision in general. On a harder
+domain, or with the open-vocabulary tier instead of a fine-tuned model, the saving
+would be smaller. The in-app **AI scorecard** reproduces these figures live.
+
+**What this does and does not establish.** It establishes that, for an accurate
+detector on in-domain images, assisted labeling takes substantially fewer
+interactions than drawing by hand. It does **not** establish a general time
+saving: it is one annotator on 12 un-stratified images, and interaction count is a
+proxy for effort, not wall-clock time. A larger, multi-annotator, difficulty-
+stratified, timed study is the clear next step (§6).
 
 ![The project Insights page: headline counts, labeling progress, class balance, object-size and labels-per-image distributions, how each label was made (hand vs AI-then-confirmed), and pre-export checks — all computed from label provenance, no model run.](figures/03_insights.png)
 
 
 **Why count, not wall-clock.** Markr also logs per-image seconds, but on a single
-short, single-annotator session the median is dominated by a couple of images
-left open while the model warmed up, so the second-level numbers are not
-trustworthy at this scale. The count-based measure above is the honest,
-reproducible one. A larger timed multi-annotator study is future work (see
-Limitations). Literature anchors: interactive tools cut per-object effort ~2–3×
-(e.g. SAM ~34 s → ~14 s per mask).
+short session the median is distorted by model warm-up, so we do not report a time
+figure — interaction count is the reproducible measure at this scale. Literature
+anchors for context: interactive tools cut per-object effort ~2–3× (e.g. SAM
+~34 s → ~14 s per mask).
 
 ### 5.7 Failure cases
 
