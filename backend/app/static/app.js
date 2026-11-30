@@ -32,6 +32,7 @@ const palette = ["#2563eb","#dc2626","#16a34a","#d97706","#7c3aed","#0891b2",
 async function init() {
   await loadProject();                // topbar name + export links for this project
   await loadClasses();                // the project's user-defined label set
+  loadScorecard();                    // AI-contribution readout
   const sel = document.getElementById("class-select");
   sel.onchange = () => { currentClassId = parseInt(sel.value); updateClassChip(); };
 
@@ -151,6 +152,20 @@ async function renameProject() {
   toast("Project renamed", "ok");
 }
 
+async function loadScorecard() {
+  try {
+    const pid = PROJECT || (currentProject && currentProject.id);
+    const s = await (await fetch(`api/projects/${pid}/scorecard`)).json();
+    const pct = v => v == null ? "—" : Math.round(v * 100) + "%";
+    document.getElementById("sc-aishare").textContent = pct(s.ai_share);
+    document.getElementById("sc-accept").textContent = pct(s.accept_rate);
+    const bs = s.by_source || {};
+    document.getElementById("sc-detail").textContent =
+      `${s.annotations} annotations · ${bs.manual || 0} manual, ${(bs.proposal||0)+(bs.edited||0)} from AI` +
+      (s.proposals_reviewed ? ` · ${s.accepts}/${s.proposals_reviewed} proposals accepted` : "");
+  } catch { /* scorecard unavailable */ }
+}
+
 async function loadClasses() {
   classes = await (await fetch(`api/classes${pq("?")}`)).json();
   classes.forEach((c, i) => { classColors[c.id] = c.color || palette[i % palette.length]; });
@@ -173,6 +188,7 @@ async function refreshLabelCounts() {
       if (by.has(+el.dataset.cid)) el.textContent = by.get(+el.dataset.cid);
     });
   } catch { /* counts stay as-is */ }
+  loadScorecard();   // AI-contribution stats change with the same annotation edits
 }
 
 function renderClasses() {

@@ -76,6 +76,7 @@ product's purpose.
 | Study mode | Fixed image list, shown class, locked mode | Lets a non-expert run the manual-vs-assisted timing fairly |
 | Review queue | Orders images by detector uncertainty | Active learning in the product: label the most informative images first |
 | Confidence slider | Threshold for pre-annotation proposals | Trade precision vs recall of proposals to taste |
+| AI scorecard | In-app: AI-share of the final dataset, proposal accept rate, manual-vs-AI source split | Measures how much the AI actually contributed, from provenance |
 | Metrics view | Charts training / improve-loop / active-learning results in-app | See the model improving without leaving the tool |
 | Keyboard shortcuts | b/p/m tools, a pre-annotate, arrows to page images | Faster labeling |
 | Export | COCO JSON (boxes + masks), YOLO (boxes/masks), Pascal VOC (boxes) | Standard formats; the exported dataset is a deliverable |

@@ -128,6 +128,43 @@ def create_project(p: ProjectIn):
     return dict(row)
 
 
+@app.get("/api/projects/{project_id}/scorecard")
+def project_scorecard(project_id: int):
+    """How much the AI actually contributed, computed from provenance + events.
+
+    No new models: every annotation already carries its source (manual /
+    proposal / edited) and every accept/reject is logged, so we can report the
+    AI's share of the final dataset and the proposal accept rate."""
+    pid = _resolve_project(project_id)
+    conn = db.get_conn()
+    n_images = conn.execute("SELECT COUNT(*) FROM images WHERE project_id=?", (pid,)).fetchone()[0]
+    by_source = {r["source"]: r["n"] for r in conn.execute(
+        "SELECT a.source AS source, COUNT(*) AS n FROM annotations a"
+        " JOIN images i ON a.image_id=i.id"
+        " WHERE i.project_id=? AND a.status!='rejected' GROUP BY a.source", (pid,))}
+    ev = {r["type"]: r["n"] for r in conn.execute(
+        "SELECT e.type AS type, COUNT(*) AS n FROM events e"
+        " JOIN images i ON e.image_id=i.id WHERE i.project_id=? GROUP BY e.type", (pid,))}
+    conn.close()
+
+    total = sum(by_source.values())
+    ai = by_source.get("proposal", 0) + by_source.get("edited", 0)
+    accepts, rejects = ev.get("accept", 0), ev.get("reject", 0)
+    reviewed = accepts + rejects
+    return {
+        "images": n_images,
+        "annotations": total,
+        "by_source": by_source,
+        "ai_share": round(ai / total, 3) if total else 0.0,
+        "manual_share": round(by_source.get("manual", 0) / total, 3) if total else 0.0,
+        "proposals_reviewed": reviewed,
+        "accepts": accepts, "rejects": rejects,
+        "accept_rate": round(accepts / reviewed, 3) if reviewed else None,
+        "ai_masks": ev.get("ai_mask", 0) + ev.get("mask_boxes", 0),
+        "preannotate_runs": ev.get("preannotate", 0),
+    }
+
+
 @app.delete("/api/projects/{project_id}")
 def delete_project(project_id: int):
     conn = db.get_conn()
