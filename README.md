@@ -104,7 +104,7 @@ python scripts/load_dataset.py --coco data/neu_det_coco/annotations.json \
     --images data/neu_det_coco/images --source neu_det --split holdout
 ```
 NEU-DET and Severstal are not bundled (licensing) — download them yourself and
-cite them. See `docs/experiment-log.md` for the data plan and rationale.
+cite them.
 
 ## Evaluation
 See [`eval/README.md`](eval/README.md): detector mAP, SAM NoC/mIoU (simulated
@@ -116,7 +116,7 @@ backend/   api service: UI (landing + annotator), REST API, export, study, tests
 model/     model service: detector + SAM, Dockerfile (PyTorch base)
 scripts/   dataset prepare + load
 eval/      mAP, NoC/mIoU, effort report
-docs/      experiment log (what we tried, what worked, why)
+docs/      report source (report.md), figures, demo script
 docker-compose.yml + docker-compose.gpu.yml
 ```
 

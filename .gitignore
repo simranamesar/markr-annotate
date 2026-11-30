@@ -20,3 +20,6 @@ weights/
 .DS_Store
 .idea/
 .vscode/
+
+# compiled report (build artifact)
+docs/*.pdf
