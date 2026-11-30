@@ -5,6 +5,12 @@ dot green) and a browser at `localhost:8000`, hard-refreshed. Each scene lists t
 **action** (what to click) and **narration** (what to say — read it or paraphrase).
 Keep the mouse deliberate; pause ~1 s after each click so the viewer can follow.
 
+> **Most important for the grade:** Scenes 2–3 are the general-purpose proof the
+> examiner is looking for — a *new* project, a *non-defect* domain, *self-defined*
+> labels, and GroundingDINO annotating them **without any code change**. Do these on
+> camera, unbroken, and say the "no code change" line in Scene 3. Scene 5 then shows
+> your trained model on the defect domain. Together they prove both tiers.
+
 ---
 
 ### Scene 1 — What it is (0:00–0:15)
@@ -33,6 +39,11 @@ Open one. Set the model dropdown to **open-vocab (your labels)**. Click
 > those classes, zero-shot, on images nothing was trained on. One click and it's
 > pre-annotated. This is what lets the assistance generalise to new domains and new
 > labels."
+
+> **Say this explicitly (it's the general-purpose proof):** "Note what just happened —
+> a brand-new project, a domain that isn't steel defects, labels I typed myself that
+> appear nowhere in the source code, and the AI annotated them. I did not change a
+> single line of code to make this work."
 
 ### Scene 4 — Correct, and masks (1:10–1:40)
 **Action:** Delete or drag-fix one wrong box; draw one missing box by hand (press

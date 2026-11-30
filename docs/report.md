@@ -5,11 +5,19 @@ Author: simranamesar · Date: November 2026
 
 ## Public links (required deliverables)
 
-1. **Source code (GitHub):** https://github.com/simranamesar/markr-annotate
-2. **Annotated dataset (Hugging Face, COCO + images):** https://huggingface.co/datasets/samesar/markr-annotated-dataset — ~2,000 NEU-DET images (9,743 boxes, 6 classes), AI-annotated with the tool's fine-tuned detector
-3. **Models (Hugging Face):**
-   - *Fine-tuned by us (our model-training contribution):* defect detector — Faster R-CNN head retrained on NEU-DET, 0→0.778 mAP@0.5 — https://huggingface.co/samesar/markr-neu-det-detector (`weights/neu_det.pth`)
-   - *Pretrained building blocks, downloaded and run locally:* SAM (click-to-mask) https://huggingface.co/facebook/sam-vit-base · GroundingDINO (open-vocab) https://huggingface.co/IDEA-Research/grounding-dino-tiny · Faster R-CNN / RetinaNet — torchvision COCO backbones
+All three are public; no access request is needed.
+
+**1. Source code (GitHub)**
+<https://github.com/simranamesar/markr-annotate>
+
+**2. Annotated dataset (Hugging Face, COCO + images)** — ~2,000 NEU-DET images, 9,743 boxes, 6 classes, AI-annotated with the tool's fine-tuned detector:
+<https://huggingface.co/datasets/samesar/markr-annotated-dataset>
+
+**3. Models (Hugging Face)**
+
+- *Fine-tuned by us (our model-training contribution)* — Faster R-CNN head retrained on NEU-DET, 0.000→0.777 mAP@0.5 on the held-out split (`weights/neu_det.pth`):
+  <https://huggingface.co/samesar/markr-neu-det-detector>
+- *Pretrained building blocks, downloaded and run locally* — SAM (click-to-mask) <https://huggingface.co/facebook/sam-vit-base> and GroundingDINO (open-vocab) <https://huggingface.co/IDEA-Research/grounding-dino-tiny>; Faster R-CNN / RetinaNet are torchvision COCO backbones.
 
 ## Abstract
 
@@ -18,9 +26,10 @@ is not built around any fixed dataset or label set: a user uploads images of any
 domain, defines their own labels per project, and gets AI assistance that
 generalises to those labels. Three assist tiers, strongest-generalising first:
 **open-vocabulary detection** (GroundingDINO) proposes boxes for the user's own
-label names, zero-shot, on any image; **SAM** turns a click into a mask,
-class-agnostically; and an optional **per-project fine-tuned detector** can be
-trained from the user's own annotations when a domain needs it. Every annotation
+label names, zero-shot, on previously unseen domains and classes (detection
+quality varies with the domain, the objects and the prompt); **SAM** turns a click
+into a mask, class-agnostically; and an optional **per-project fine-tuned detector**
+can be trained from the user's own annotations when a domain needs it. Every annotation
 is timed and counted, so the tool also **measures how much the assistance saves**.
 
 As a case study for the fine-tuning tier, we evaluate on industrial
@@ -29,9 +38,10 @@ detector scores **mAP@0.5 = 0.000** on defects and, after fine-tuning inside the
 tool, reaches **mAP@0.5 = 0.777** (mAP@0.5:0.95 = 0.415). Faster R-CNN (0.775)
 outperforms RetinaNet (0.648) on this task. A pool-based active-learning
 experiment finds that, at this scale, uncertainty sampling does **not** beat
-random — a negative result we analyse. Used to label a defect dataset in the
-tool, the fine-tuned detector produced **91% of the boxes at one click each**
-(100% proposal accept rate). All models are downloaded and run locally in our own
+random — a negative result we analyse. In a single-annotator **pilot study**
+(§5.6), labeling defect images with the fine-tuned detector produced **91% of the
+boxes at one click each** (100% proposal acceptance on these in-domain images — a
+pilot result, not a general accuracy claim). All models are downloaded and run locally in our own
 code; no annotation tool was forked or wrapped, and no hosted model API is used.
 
 ## Contributions
@@ -130,7 +140,7 @@ export, are future work.
 |---|---|---|
 | Projects + user-defined labels | Each project owns its own label set; labels created/edited/deleted in the UI | Not tied to any dataset; labels are never hard-coded |
 | Manual box + polygon tools | Draw, edit, delete, undo on a canvas | The baseline; always available, fully offline |
-| Open-vocabulary pre-annotation | Your own labels → boxes, zero-shot, on any image (GroundingDINO) | AI assistance that generalises to new domains and new classes, no training |
+| Open-vocabulary pre-annotation | Your own labels → boxes, zero-shot, on unseen domains (GroundingDINO); quality varies with domain/prompt | AI assistance that generalises to new domains and new classes, no training |
 | Detector pre-annotation | A fixed/fine-tuned model proposes boxes; user accepts/edits/rejects | Removes the "blank image" cost once a project-specific model exists |
 | SAM click-to-mask | One click → a mask (encoder cached, decoder per click) | Masks are the slowest label; a click replaces many polygon vertices |
 | Provenance tracking | Every annotation tagged manual / AI-proposed / edited | Needed to measure how much the AI actually contributed |
@@ -435,6 +445,11 @@ anchors for context: interactive tools cut per-object effort ~2–3× (e.g. SAM
 
 ## 6. Limitations
 
+- **Generalisation across domains is not quantitatively tested.** The platform is
+  domain-agnostic by design and functions on any uploaded image with user-defined
+  labels, but the only quantitative detector evaluation is on NEU-DET. Performance
+  of the open-vocabulary and fine-tuned tiers on other domains (medical, natural,
+  documents, aerial) is not measured here; a multi-domain benchmark is future work.
 - Detection mAP is reported on a held-out split of NEU-DET; generalization to
   other steel/defect sources is not yet tested (an out-of-distribution set is
   future work).
