@@ -4,10 +4,12 @@
 
 A local, **general-purpose** web app for labeling images of any domain with
 bounding boxes and polygon masks, **manually or with AI assistance**, that
-**logs its own effort** so it can measure how much the assistance saves. You
+**logs its own effort** — timing and provenance per annotation — so annotation
+can be analysed (a provenance record, not a validated general speed-up). You
 define your own labels per project (nothing is hard-coded), and the AI assist
 generalises to them: open-vocabulary detection proposes boxes for your labels on
-any image, SAM turns clicks into masks, and you can optionally fine-tune a
+unseen domains and classes (quality varies with domain and prompt), SAM turns
+clicks into masks, and you can optionally fine-tune a
 project-specific detector. Built for a solo ML practitioner or small lab building
 a detection/segmentation dataset — with an in-depth fine-tuning case study on
 industrial surface defects.
@@ -25,7 +27,8 @@ industrial surface defects.
   delete labels in the UI (optionally pre-filled from an editable template).
 - **Manual annotation** — draw boxes and polygons, edit, undo, delete.
 - **Open-vocabulary pre-annotation** — your labels are sent to GroundingDINO as
-  text prompts, so it proposes boxes for *your* classes on *any* image, zero-shot.
+  text prompts, so it proposes boxes for *your* classes on unseen domains,
+  zero-shot (quality varies with domain and prompt).
 - **AI pre-annotation (fine-tuned)** — load a project-specific detector and it
   proposes boxes you accept, edit or reject.
 - **SAM click-to-mask** — click an object, get a mask; the image embedding is
