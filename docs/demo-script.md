@@ -1,94 +1,112 @@
-# Markr — demo video script (~2.5 min)
+# Markr — demo video script (record-ready, ~3 min)
 
-Record with QuickTime (⌘⇧5 → Record Screen). Have **both services running** (model
-dot green) and a browser at `localhost:8000`, hard-refreshed. Each scene lists the
-**action** (what to click) and **narration** (what to say — read it or paraphrase).
-Keep the mouse deliberate; pause ~1 s after each click so the viewer can follow.
+A shot-by-shot script. **PRESS** = exactly what to click/type. **SAY** = read it or
+paraphrase. Keep the mouse slow and pause ~1 s after each click so the viewer can
+follow. Aim for one clean take; you can trim later.
 
-> **Most important for the grade:** Scenes 2–3 are the general-purpose proof the
-> examiner is looking for — a *new* project, a *non-defect* domain, *self-defined*
-> labels, and GroundingDINO annotating them **without any code change**. Do these on
-> camera, unbroken, and say the "no code change" line in Scene 3. Scene 5 then shows
-> your trained model on the defect domain. Together they prove both tiers.
+## Before you hit record (setup)
+1. **Both services running.** In two terminals (or `docker compose up`):
+   - model service on `:9000` — the AI-status dot in the top bar must be **green**.
+   - api service on `:8000`.
+   - If `neu_det` isn't in the model dropdown: `python scripts/fetch_weights.py` then restart the model service.
+2. Browser at **`http://localhost:8000`**, hard-refreshed (Cmd+Shift+R).
+3. Have ready: **4–6 everyday images** (not steel defects) in a folder — e.g. a cat,
+   a coffee cup, a bicycle, a street scene. (Any non-NEU-DET images prove the point.)
+4. Close other tabs; full-screen the browser; QuickTime → ⌘⇧5 → Record Selected Portion.
 
 ---
 
-### Scene 1 — What it is (0:00–0:15)
-**Action:** Start on the landing page.
-**Narration:**
-> "This is Markr, a local, AI-assisted image-annotation platform I built for the
-> AI Vision project. It's general-purpose — you can annotate any kind of image,
-> you define your own labels, and the AI assistance helps even on images it was
-> never trained on. Everything runs locally; it doesn't call any hosted AI service."
+## Scene 1 — What it is (0:00–0:15)
+**PRESS:** Start on the landing page (`localhost:8000`). Let the hero animation play once.
+**SAY:**
+> "This is Markr — a general-purpose, AI-assisted image annotation tool I built from
+> scratch. You define your own labels, the AI proposes boxes and masks, and you stay
+> in control. Everything runs locally. Let me show you it working on a brand-new
+> domain first."
 
-### Scene 2 — Your own project and labels (0:15–0:35)
-**Action:** Start a project → **Blank** → name it "Demo". In the Labels panel, add
-`person`, `cat`, `cup`, `coins`. Show the colour picker on one label.
-**Narration:**
-> "Projects start empty — no labels are hard-coded. I define my own label set here,
-> each with its own colour. A different project could be medical scans or street
-> scenes with a completely different vocabulary."
+## Scene 2 — A new project, your own labels (0:15–0:35)  ← general-purpose proof (1/2)
+**PRESS:** Click **Open the annotator** (or **Projects → New project**). Choose **Blank**.
+Name it `Everyday demo`. In the **Labels** panel, type and **Add**: `cat`, `cup`,
+`bicycle`. Click a label's colour swatch to show the colour picker.
+**SAY:**
+> "I start a completely empty project and type my own labels — cat, cup, bicycle.
+> Nothing is hard-coded; these labels exist only in this project. A different project
+> could be medical scans or documents with a totally different vocabulary."
 
-### Scene 3 — Open-vocabulary pre-annotation (0:35–1:10)  ← the key moment
-**Action:** Upload ~4 of the sample images (astronaut, cat, coffee cup, coins).
-Open one. Set the model dropdown to **open-vocab (your labels)**. Click
-**Pre-annotate**. Boxes appear.
-**Narration:**
-> "Now the AI assistance. This is an open-vocabulary detector — GroundingDINO,
-> running locally. I give it my own label names as text, and it proposes boxes for
-> those classes, zero-shot, on images nothing was trained on. One click and it's
-> pre-annotated. This is what lets the assistance generalise to new domains and new
-> labels."
+## Scene 3 — Open-vocabulary AI on a new domain (0:35–1:15)  ← the key scene (2/2)
+**PRESS:** **Upload** your 4–6 everyday images (drag them onto the drop zone). Open one.
+In the toolbar set the model dropdown to **open-vocab (your labels)**. Click
+**Pre-annotate**. Dashed proposal boxes appear.
+**SAY:**
+> "Now the AI. This is GroundingDINO, an open-vocabulary detector running locally. I
+> hand it my own label names as text, and it proposes boxes for those classes —
+> zero-shot, on images nothing was trained on. One click and it's pre-annotated."
 
-> **Say this explicitly (it's the general-purpose proof):** "Note what just happened —
-> a brand-new project, a domain that isn't steel defects, labels I typed myself that
-> appear nowhere in the source code, and the AI annotated them. I did not change a
-> single line of code to make this work."
+**PRESS:** Pause on the result for a beat.
+**SAY (say this clearly — it's the proof):**
+> "Note what just happened: a brand-new project, a domain that isn't steel defects,
+> labels I typed myself that appear nowhere in the source code — and the AI annotated
+> them. I did not change a single line of code to make this work."
 
-### Scene 4 — Correct, and masks (1:10–1:40)
-**Action:** Delete or drag-fix one wrong box; draw one missing box by hand (press
-`b`). Then click **Masks from boxes** (or the **AI mask** tool → click an object).
-A SAM mask appears.
-**Narration:**
-> "I stay in control — I accept the good boxes, fix the rest, and draw anything it
-> missed. For masks, this uses SAM, the Segment Anything Model, also pretrained and
-> local: it turns each box, or a single click, into a pixel mask — far faster than
-> drawing polygons by hand."
+*(Optional, if you set search words: click the ⌕ next to a label, type e.g.
+`espresso cup`, and say "I can also give a label more specific search words without
+renaming it.")*
 
-### Scene 5 — My fine-tuned model (1:40–2:05)  ← the training contribution
-**Action:** Switch to the **Steel defects** project (or use the Metrics page — see
-note). Select the **neu_det** model. Pre-annotate a defect image → defect boxes.
-**Narration:**
+## Scene 4 — Review and correct (1:15–1:40)
+**PRESS:** Accept the good proposals (click the ✓, or **Accept all**). Reject a wrong
+one (✕). Press **`b`** and drag one box the AI missed. Switch a box's class with a
+number key (`1`/`2`/`3`).
+**SAY:**
+> "I review the proposals — accept the good ones, reject the wrong ones, and draw
+> anything it missed. Every box is tagged by where it came from — manual or AI — so
+> the tool can measure the AI's contribution later."
+
+## Scene 5 — Masks with SAM (1:40–2:00)
+**PRESS:** Select the **AI mask** tool (or click **Masks from boxes**). Click an object;
+a SAM mask appears. Press **Enter** to keep it.
+**SAY:**
+> "For pixel masks it uses SAM — the Segment Anything Model, also pretrained and
+> local. One click, or an existing box, becomes a precise mask — far faster than
+> clicking polygon corners by hand."
+
+## Scene 6 — My fine-tuned model (2:00–2:25)  ← the training contribution
+**PRESS:** Switch to the **Steel defects** project in the project switcher. Open a defect
+image. Set the model dropdown to **neu_det** (your fine-tuned detector). Click
+**Pre-annotate** → defect boxes appear.
+**SAY:**
 > "The open-vocab and SAM models are pretrained. But I also trained my own: a Faster
-> R-CNN detector I fine-tuned on a steel surface-defect dataset. The COCO model
-> scored zero on defects; after fine-tuning inside the tool it reaches 0.78 mAP.
-> Here it is finding real defects."
-**If you don't have defect images locally:** instead open the **Metrics** page and
-show the training curve / per-class AP / model-comparison charts, and say the same
-narration over them.
+> R-CNN detector I fine-tuned on a steel surface-defect dataset, inside this tool. A
+> COCO model scores zero on these defects; after fine-tuning it reaches 0.78 mAP.
+> Here it is finding real defects — and I used it to AI-annotate a 2,000-image
+> dataset."
+*(If no defect images are handy: open the **Metrics** page and show the training curve
+/ per-class AP / model-comparison charts over the same narration.)*
 
-### Scene 6 — Export + effort (2:05–2:30)
-**Action:** Right panel → **Export → COCO JSON** (file downloads). Then open the
-**Projects** dashboard or **Metrics** page briefly.
-**Narration:**
-> "Annotations export to standard COCO and YOLO, so the dataset drops straight into
-> any training pipeline. And because every action is timed, the tool measures how
-> much the AI actually saves — assisted annotation was [X]× faster than manual in my
-> study."  *(fill in your effort-study number, or cut this clause)*
+## Scene 7 — Insights + measurement (2:25–2:45)
+**PRESS:** Click **Insights** in the top bar. Let the dashboard load (counts, progress,
+class balance, label source, pre-export checks).
+**SAY:**
+> "Because every label is logged with its provenance, the Insights page shows what's
+> in the dataset and how it was made — the AI's share, class balance, and checks
+> before export. I measure the AI's contribution rather than just claiming it."
 
-### Scene 7 — Close (2:30–2:45)
-**Action:** Back on the landing page or dashboard.
-**Narration:**
-> "To sum up: a general-purpose annotation tool with assistance that generalises,
-> plus a detector I fine-tuned myself. Every model is downloaded and run in my own
-> code — no existing annotation framework was reused, and no hosted AI API is
-> called. Thanks for watching."
+## Scene 8 — Export + close (2:45–3:00)
+**PRESS:** Go to the **Export** panel. Click **COCO JSON**, then show the other buttons
+(YOLO, Pascal VOC, PNG masks, CSV, images-with-labels). A file downloads.
+**SAY:**
+> "Finally, export — COCO, YOLO, Pascal VOC, PNG masks, a CSV, or images with the
+> labels drawn on. The annotated dataset is a standard-format deliverable. That's
+> Markr: your labels, AI assistance that generalises, your own trained model when you
+> need it, and a measured result at the end. Thanks for watching."
 
 ---
 
-**Tips**
-- Total ~2.5 min; if you're over, trim Scene 4 or 6.
-- Do a silent dry-run first so the clicks are smooth, then record.
-- Speak a touch slower than feels natural.
-- If a model call is slow (first SAM/GroundingDINO download), pause recording and
-  resume once it's warm — don't film the download wait.
+## Notes
+- **Total ~3 min.** If you're over, trim Scene 5 (masks) or shorten Scene 8.
+- Scenes **2–3** are the most important for the grade — do them unbroken and say the
+  "no code changed" line. Scene **6** is your training contribution. Together they
+  prove both the general-purpose platform and the applied-ML work.
+- Don't claim a time speed-up on camera — the effort study is a small pilot. If you
+  mention it, say "the AI produced most of the boxes at one click each" and leave it there.
+- If the model dot is grey, the model service isn't up — fix that before recording;
+  the manual tools work without it, but the AI scenes won't.

@@ -10,7 +10,7 @@ All three are public; no access request is needed.
 **1. Source code (GitHub)**
 <https://github.com/simranamesar/markr-annotate>
 
-**2. Annotated dataset (Hugging Face, COCO + images)** — the full NEU-DET image folder (~2,000 images), 9,743 boxes, 6 classes, AI-annotated with the tool's fine-tuned detector. The quantitative evaluation in §5 uses the canonical 1,800-image NEU-DET split (1,440 train / 360 held-out); the export is the complete folder the detector ran over.
+**2. Annotated dataset (Hugging Face, COCO + images)** — **2,037 images**, 9,743 boxes, 6 classes, AI-annotated by the tool's fine-tuned detector. Composition: the canonical NEU-DET object-detection benchmark is 1,800 images (6 classes × 300), which is the split used for the §5 evaluation (1,440 train / 360 held-out); the export is the *complete* image folder of our downloaded NEU-DET mirror, whose extra ~237 files were not de-duplicated or separately verified, so the dataset is best read as "every image the tool annotated," with the 1,800-image split as the evaluation set.
 <https://huggingface.co/datasets/samesar/markr-annotated-dataset>
 
 **3. Models (Hugging Face)**
@@ -29,13 +29,15 @@ generalises to those labels. Three assist tiers, strongest-generalising first:
 label names, zero-shot, on previously unseen domains and classes (detection
 quality varies with the domain, the objects and the prompt); **SAM** turns a click
 into a mask, class-agnostically; and an optional **per-project fine-tuned detector**
-can be trained from the user's own annotations when a domain needs it. Every annotation
-is timed and counted, so the tool also **measures how much the assistance saves**.
+can be trained from the user's own annotations when a domain needs it. Every
+annotation is logged with timing and provenance information, enabling analysis of
+AI contribution and annotation effort.
 
 As a case study for the fine-tuning tier, we evaluate on industrial
-surface-defect detection (NEU-DET, 1,800 images, 6 classes): a COCO-pretrained
-detector scores **mAP@0.5 = 0.000** on defects and, after fine-tuning inside the
-tool, reaches **mAP@0.5 = 0.777** (mAP@0.5:0.95 = 0.415). Faster R-CNN (0.775)
+surface-defect detection (NEU-DET, 1,800 images, 6 classes): a Faster R-CNN model
+with a COCO-pretrained backbone and a newly-initialised six-class defect head
+scores **mAP@0.5 = 0.000** before training and, after fine-tuning inside the tool,
+reaches **mAP@0.5 = 0.777** (mAP@0.5:0.95 = 0.415). Faster R-CNN (0.775)
 outperforms RetinaNet (0.648) on this task. A pool-based active-learning
 experiment finds that, at this scale, uncertainty sampling does **not** beat
 random — a negative result we analyse. In a single-annotator **pilot study**
@@ -265,8 +267,19 @@ the improve-loop: the same architecture, pre- vs post-fine-tuning. (The original
 COCO detector also cannot find defects, since they are not COCO classes, but that
 is a separate point.) Fine-tuning the fresh head lifts it to a strong detector. Training converges smoothly (holdout mAP@0.5 by epoch: 0.741 @3,
 0.772 @6, 0.777 @9, 0.772 @12); the best checkpoint (epoch 9) is saved and served.
-(The saved checkpoint re-evaluated with `per_class_ap.py` scores 0.778 overall —
-the 0.777/0.778 difference is eval-run rounding, not a second model.)
+**On the three sets of numbers in §5.** The report cites mAP from three distinct
+runs, which is why the second decimals differ slightly; they are not the same
+evaluation reported inconsistently:
+
+| Source | mAP@0.5 | mAP@0.5:0.95 | What it is |
+|---|---|---|---|
+| §5.1 headline | 0.777 | 0.415 | the saved best checkpoint (epoch 9), the figure to quote |
+| §5.1 per-class re-eval | 0.778 | 0.418 | the same checkpoint re-scored by `per_class_ap.py` (slightly different pycocotools accumulation) |
+| §5.4 architecture run | 0.775 | 0.420 | a *separate* training run for the Faster-R-CNN-vs-RetinaNet comparison (12 epochs, its own seed) |
+
+The **headline is 0.777 / 0.415** (§5.1). The ±0.001–0.003 spread is the expected
+difference between independent runs and evaluation passes, not a discrepancy to
+resolve; the §5.4 row is a different model-selection run and is labelled as such.
 
 **Per-class breakdown** (`scripts/per_class_ap.py`, same holdout). Overall mAP
 hides large per-defect differences:
@@ -301,9 +314,11 @@ From the random-sampling arm of the active-learning run (fixed holdout, 8 epochs
 |---|---|---|---|---|---|
 | mAP@0.5 | 0.104 | 0.278 | 0.364 | 0.510 | 0.457 |
 
-Detection quality rises steeply with the first few hundred human-labeled images
-(the 160→200 dip is run-to-run variance at 8 epochs), a small-scale analogue of
-the SAM data engine: each batch the human corrects makes the model better.
+Detection quality rises steeply with the first few hundred human-labeled images, a
+small-scale analogue of the SAM data engine: each batch the human corrects makes
+the model better. The 160→200 decrease is a non-monotonic result in this single
+run; its cause may relate to sample composition or optimisation variability and
+would need repeated-seed experiments to investigate (§5 protocol caveat).
 
 ### 5.3 Active learning — uncertainty vs random (a negative result)
 
@@ -454,8 +469,9 @@ anchors for context: interactive tools cut per-object effort ~2–3× (e.g. SAM
 - Detection mAP is reported on a held-out split of NEU-DET; generalization to
   other steel/defect sources is not yet tested (an out-of-distribution set is
   future work).
-- The effort study uses a single annotator (within-subject, counterbalanced); it
-  is domain-faithful and reproducible but not a large multi-user study.
+- The effort study uses a single annotator and a small between-image,
+  counterbalanced design. It is domain-faithful but does not establish a general
+  speed-up or support a paired comparison.
 - SAM runs at ViT-B for speed; a larger SAM would give better masks at higher
   cost. More fundamentally, zero-shot SAM segments steel defects poorly (§5.5) —
   masks on this domain need box prompts or a trained segmentation head.
@@ -463,16 +479,21 @@ anchors for context: interactive tools cut per-object effort ~2–3× (e.g. SAM
 
 ## 6.1 Licensing and reusability
 
-Every model and library Markr runs is under a **permissive** licence — GroundingDINO
-and SAM are Apache-2.0, and the torchvision detectors (Faster R-CNN, RetinaNet) are
-BSD-3-Clause. No component carries a copyleft (e.g. GPL/AGPL) obligation. This is a
-deliberate choice with a practical consequence: the tool, the model we fine-tune,
-and the datasets it exports can be used, modified and shipped — including in closed
-or commercial settings — without the whole surrounding codebase having to be
-released under the same terms. It keeps the "exported dataset" and the fine-tuned
-weights unencumbered, so a downstream user's training pipeline inherits no licence
-constraint from the annotation step. (Permissively licensed detectors were chosen
-over the popular but AGPL-licensed YOLO family for exactly this reason.)
+The **Markr source code** is released under the **MIT licence** (`LICENSE` in the
+repo), and the models it runs are permissive — GroundingDINO and SAM are
+Apache-2.0, the torchvision detectors (Faster R-CNN, RetinaNet) BSD-3-Clause — so
+no *code* component carries a copyleft (GPL/AGPL) obligation. This is a deliberate
+choice: the application itself can be used, modified and shipped, including
+commercially, without the surrounding codebase having to be released under the same
+terms. (Permissively licensed detectors were chosen over the popular but
+AGPL-licensed YOLO family for exactly this reason.)
+
+Two scoping caveats, to avoid over-claiming. (1) **The exported dataset and the
+fine-tuned weights are not covered by Markr's MIT licence** — they are derived from
+the NEU-DET images, so their reuse follows **NEU-DET's own terms**, which a
+downstream user must check independently; MIT governs the tool, not third-party
+data. (2) The commercial-use statement concerns licences only, not fitness for any
+particular use.
 
 ## 7. References
 
@@ -491,9 +512,11 @@ over the popular but AGPL-licensed YOLO family for exactly this reason.)
 Transformers (Apache-2.0), pycocotools (BSD-2-Clause), OpenCV (Apache-2.0),
 Pillow (HPND/MIT-CMU), NumPy (BSD-3-Clause).
 
-**Our artifacts:** source code https://github.com/simranamesar/markr-annotate ;
-fine-tuned detector https://huggingface.co/samesar/markr-neu-det-detector ;
-annotated dataset https://huggingface.co/datasets/samesar/markr-annotated-dataset
+**Our artifacts** (full URLs, one per line):
+
+- Source code: <https://github.com/simranamesar/markr-annotate>
+- Fine-tuned detector: <https://huggingface.co/samesar/markr-neu-det-detector>
+- Annotated dataset: <https://huggingface.co/datasets/samesar/markr-annotated-dataset>
 
 No existing annotation tool was forked, wrapped or configured; all models are
 downloaded and run in our own code; no hosted model API is used.
