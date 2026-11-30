@@ -27,15 +27,28 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--db", default="data/annotate.db")
     ap.add_argument("--csv", default="")
+    ap.add_argument("--project", type=int, default=None,
+                    help="only count events for images in this project (isolates a clean study run)")
+    ap.add_argument("--max-secs", type=float, default=0.0,
+                    help="drop image_done events longer than this many seconds (image left open); 0 = keep all")
     args = ap.parse_args()
 
     conn = sqlite3.connect(args.db)
     conn.row_factory = sqlite3.Row
 
+    proj_filter = ""
+    params = []
+    if args.project is not None:
+        proj_filter = (" AND e.image_id IN (SELECT id FROM images WHERE project_id=?)")
+        params = [args.project]
+
     per_image = conn.execute(
-        "SELECT image_id, mode, (t_end - t_start) AS secs, clicks FROM events "
-        "WHERE type='image_done' AND t_start IS NOT NULL AND t_end IS NOT NULL"
+        "SELECT e.image_id AS image_id, e.mode AS mode, (e.t_end - e.t_start) AS secs, e.clicks AS clicks"
+        " FROM events e WHERE e.type='image_done' AND e.t_start IS NOT NULL AND e.t_end IS NOT NULL"
+        + proj_filter, params
     ).fetchall()
+    if args.max_secs:
+        per_image = [r for r in per_image if (r["secs"] or 0) <= args.max_secs]
 
     by_mode = {"manual": {"secs": [], "clicks": []},
                "assisted": {"secs": [], "clicks": []}}
@@ -57,9 +70,11 @@ def main():
         print(f"| {label} | {m[0]:.1f} [{m[1]:.1f}-{m[2]:.1f}] | "
               f"{a[0]:.1f} [{a[1]:.1f}-{a[2]:.1f}] | {ratio:.2f}x |")
 
-    # proposal review behaviour
-    counts = {t: conn.execute("SELECT COUNT(*) FROM events WHERE type=?", (t,)).fetchone()[0]
-              for t in ("preannotate", "accept", "reject", "ai_mask", "create", "edit", "delete")}
+    # proposal review behaviour (scoped to the same project if given)
+    counts = {t: conn.execute(
+        "SELECT COUNT(*) FROM events e WHERE e.type=?" + proj_filter, [t] + params
+    ).fetchone()[0]
+        for t in ("preannotate", "accept", "reject", "ai_mask", "create", "edit", "delete")}
     props = counts["accept"] + counts["reject"]
     print("\n## Proposal review")
     print(f"- detector proposals reviewed: {props} "
