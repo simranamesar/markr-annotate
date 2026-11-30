@@ -84,21 +84,34 @@ def main():
     print(f"- AI click-to-mask annotations: {counts['ai_mask']}")
     print(f"- purely manual creates: {counts['create']}")
 
-    # Count-based effort — robust to the wall-clock noise of a small study.
-    ai_boxes = counts["accept"]            # proposals kept: ~1 click each
-    manual_boxes = counts["create"]        # drawn by hand: ~1 drag (2 corners) each
-    final = ai_boxes + manual_boxes
-    print("\n## Effort saved (count-based — the primary, timer-independent metric)")
-    if final:
-        print(f"- final boxes: {final}  ({ai_boxes} accepted from AI + {manual_boxes} drawn by hand)")
-        print(f"- AI share of the dataset: {ai_boxes/final*100:.0f}%")
-        assisted_clicks = ai_boxes + counts["reject"] + manual_boxes * 2
-        manual_clicks = final * 2
-        if assisted_clicks:
-            print(f"- interaction cost: ~{manual_clicks} clicks fully manual vs "
-                  f"~{assisted_clicks} assisted ({manual_clicks/assisted_clicks:.1f}x fewer)")
-    else:
-        print("- (no annotations yet)")
+    # Count-based effort. Creations are split BY MODE: study mode assigns each
+    # image a single condition, so manual-mode creations are the hand-drawn
+    # baseline and assisted-mode creations are AI misses the human drew by hand.
+    def creates_in(mode):
+        return conn.execute(
+            "SELECT COUNT(*) FROM events e WHERE e.type='create' AND e.mode=?"
+            + proj_filter, [mode] + params).fetchone()[0]
+    manual_creates = creates_in("manual")      # boxes drawn by hand in manual-mode images
+    assisted_creates = creates_in("assisted")  # AI misses drawn by hand in assisted-mode images
+    ai_boxes = counts["accept"]                # AI proposals accepted (assisted mode): ~1 click each
+    assisted_final = ai_boxes + assisted_creates
+    print("\n## Effort saved (count-based, split by mode)")
+    print(f"- manual-mode condition: {manual_creates} boxes, all drawn by hand")
+    print(f"- assisted-mode condition: {assisted_final} boxes "
+          f"({ai_boxes} accepted from AI + {assisted_creates} AI misses drawn by hand, "
+          f"{counts['reject']} proposals rejected)")
+    if assisted_final:
+        print(f"- AI share of the assisted condition: {ai_boxes/assisted_final*100:.0f}%")
+    # Per-box interaction cost (illustrative): a manual box is a two-corner drag
+    # (~2 clicks); an accepted proposal is ~1 click. This is a between-image pilot
+    # comparison, not a within-image paired measurement — read it as indicative.
+    man_per_box = 2.0
+    asw_per_box = ((ai_boxes * 1 + counts["reject"] * 1 + assisted_creates * 2) / assisted_final
+                   if assisted_final else float("nan"))
+    print(f"- per-box interactions (illustrative): manual ~{man_per_box:.1f} vs "
+          f"assisted ~{asw_per_box:.2f}")
+    print("- NOTE: pilot, single annotator, each image in one assigned mode "
+          "(between-image, not paired). Not a validated general speed-up.")
 
     # optional significance test (unpaired; note the caveat)
     try:

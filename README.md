@@ -64,17 +64,26 @@ app stays usable in manual mode if the model service is down.
 
 ### Local (CPU), Docker
 ```bash
-docker compose up --build        # → http://localhost:8000
+python scripts/fetch_weights.py   # one-time: download the fine-tuned detector into ./weights
+docker compose up --build         # → http://localhost:8000
 ```
+The pretrained models (GroundingDINO, SAM) download themselves on first use and
+cache in the mounted `./weights` volume. The **fine-tuned `neu_det` detector** is a
+binary checkpoint that is *not* committed to Git (`*.pth` is ignored), so
+`fetch_weights.py` pulls it from the published Hugging Face model repo into
+`./weights` — which docker-compose mounts into the model service at `/weights`, the
+directory the detector registry scans. Skip this step and the app still runs fully
+(manual + open-vocabulary + SAM); only the `neu_det` option in the model selector
+needs the checkpoint.
 
 ### Datalab (GPU)
 Needs the NVIDIA Container Toolkit on the host.
 ```bash
 git clone <your-repo-url> && cd markr
+python scripts/fetch_weights.py   # fine-tuned detector into ./weights
 docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build
 ```
-Model weights download on first use and are cached in `./weights` (a mounted
-volume), so later starts are fast. Configure via `.env` (see `.env.example`).
+Configure via `.env` (see `.env.example`).
 
 ### Without Docker (dev)
 ```bash
@@ -110,7 +119,7 @@ docker-compose.yml + docker-compose.gpu.yml
 
 ## Tests
 ```bash
-cd backend && pytest -q      # 7 tests; COCO export validated with pycocotools
+cd backend && pytest -q      # 8 tests; COCO export validated with pycocotools
 ```
 
 ## References

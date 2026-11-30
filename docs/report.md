@@ -10,7 +10,7 @@ All three are public; no access request is needed.
 **1. Source code (GitHub)**
 <https://github.com/simranamesar/markr-annotate>
 
-**2. Annotated dataset (Hugging Face, COCO + images)** — ~2,000 NEU-DET images, 9,743 boxes, 6 classes, AI-annotated with the tool's fine-tuned detector:
+**2. Annotated dataset (Hugging Face, COCO + images)** — the full NEU-DET image folder (~2,000 images), 9,743 boxes, 6 classes, AI-annotated with the tool's fine-tuned detector. The quantitative evaluation in §5 uses the canonical 1,800-image NEU-DET split (1,440 train / 360 held-out); the export is the complete folder the detector ran over.
 <https://huggingface.co/datasets/samesar/markr-annotated-dataset>
 
 **3. Models (Hugging Face)**
@@ -39,9 +39,9 @@ tool, reaches **mAP@0.5 = 0.777** (mAP@0.5:0.95 = 0.415). Faster R-CNN (0.775)
 outperforms RetinaNet (0.648) on this task. A pool-based active-learning
 experiment finds that, at this scale, uncertainty sampling does **not** beat
 random — a negative result we analyse. In a single-annotator **pilot study**
-(§5.6), labeling defect images with the fine-tuned detector produced **91% of the
-boxes at one click each** (100% proposal acceptance on these in-domain images — a
-pilot result, not a general accuracy claim). All models are downloaded and run locally in our own
+(§5.6, a between-image design), the fine-tuned detector produced **98% of the boxes
+in the assisted condition** (105 of 107), each accepted with one click — a pilot
+provenance result, not a validated general speed-up. All models are downloaded and run locally in our own
 code; no annotation tool was forked or wrapped, and no hosted model API is used.
 
 ## Contributions
@@ -253,12 +253,17 @@ with mean ± sd are future work.
 
 | Round | Model | mAP@0.5 | mAP@0.5:0.95 |
 |---|---|---|---|
-| 0 | COCO-pretrained (defects unseen) | **0.000** | 0.000 |
+| 0 | COCO backbone + fresh (untrained) defect head | **0.000** | 0.000 |
 | 1 | fine-tuned (best, epoch 9) | **0.777** | 0.415 |
 
-The COCO detector detects **no** defects (they are not COCO classes), so the
-"before" is a true zero. Fine-tuning inside the tool lifts it to a strong
-detector. Training converges smoothly (holdout mAP@0.5 by epoch: 0.741 @3,
+**On the 0.000 baseline.** To be precise, round 0 is *not* the untouched COCO
+detector evaluated on defects. Fine-tuning replaces Faster R-CNN's COCO
+classification head with a newly-initialised 6-class defect head
+(`scripts/det_common.py`), and round 0 measures that model *before* any training —
+so its head is random and it scores a true 0.000. This is the correct "before" for
+the improve-loop: the same architecture, pre- vs post-fine-tuning. (The original
+COCO detector also cannot find defects, since they are not COCO classes, but that
+is a separate point.) Fine-tuning the fresh head lifts it to a strong detector. Training converges smoothly (holdout mAP@0.5 by epoch: 0.741 @3,
 0.772 @6, 0.777 @9, 0.772 @12); the best checkpoint (epoch 9) is saved and served.
 (The saved checkpoint re-evaluated with `per_class_ap.py` scores 0.778 overall —
 the 0.777/0.778 difference is eval-run rounding, not a second model.)
@@ -380,49 +385,45 @@ segmentation tier, honestly measured rather than assumed.
 
 ### 5.6 Effort saved — manual vs assisted (pilot study)
 
-Does the AI assistance reduce annotation effort? We measure this inside the tool
-from the provenance log rather than by stopwatch. **This is a pilot study: one
-annotator (the author), 12 held-out NEU-DET defect images (from the split the
-`neu_det` detector was not trained on), each labeled under both a manual and an
-AI-assisted condition in Markr's study mode.** The figures below describe *these*
-conditions; they are not offered as a general speed-up.
+Does AI assistance reduce annotation effort? We measure this inside the tool from
+the provenance log (`eval/effort_report.py`). **This is a small single-annotator
+pilot, and its design is between-images, not paired:** Markr's study mode assigns
+each image a *single* condition — manual or AI-assisted — counterbalanced across
+images, so the manual and the assisted boxes come from *different* images, not the
+same image labelled twice. Read the numbers as indicative of where the effort goes,
+not as a validated general speed-up.
 
-**Protocol.** Each image is labeled twice — once in manual mode (AI hidden,
-boxes drawn by hand) and once in AI-assisted mode. Every create / accept / reject /
-edit is logged per image, per mode (`eval/effort_report.py --project N`). In the
-assisted condition the detector's proposals are generated when the image is opened,
-*before* the human acts on it. An accepted proposal is checked against the
-dataset's ground-truth boxes; a proposal the annotator would not keep is a reject,
-and a ground-truth object the detector missed is drawn by hand and counted as a
-false negative.
+**Protocol.** Every event (create / accept / reject) is logged with its mode. In
+the manual condition the AI is hidden and every box is drawn by hand. In the
+assisted condition the detector's proposals appear when the image opens, *before*
+the human acts; the annotator accepts, rejects, or draws boxes the detector missed.
+Accepted proposals are checked against the dataset's ground-truth boxes.
 
-**Primary metric — interaction count (timer-independent).**
+**Results (counts, split by mode).**
 
-| | value |
-|---|---|
-| images / annotators | 12 / 1 (pilot) |
-| final boxes | 115 |
-| proposed by the AI and accepted | **105** |
-| incorrect proposals (rejected) | 0 |
-| ground-truth objects missed by the AI, drawn by hand | 10 |
-| proposal precision (accepted / proposed) | 105 / 105 |
-| interaction cost | ~230 actions manual vs ~125 assisted (**≈1.8× fewer, under these conditions**) |
+| condition | boxes | how they were made |
+|---|---|---|
+| manual | 8 | all drawn by hand |
+| assisted | 107 | 105 AI proposals accepted (one click each) + 2 AI misses drawn by hand; 0 rejected |
 
-In this pilot the fine-tuned detector proposed 105 boxes that matched ground
-truth, each confirmed with one click, and missed 10 that were drawn by hand. A
-manual box costs a click-drag (two corners); an accepted proposal costs one click —
-hence **≈1.8× fewer interactions on these images**. The very high accept rate is a
-property of an accurate detector (0.78 mAP) run on held-out images from *its own
-domain*; it is not independent evidence of precision in general. On a harder
-domain, or with the open-vocabulary tier instead of a fine-tuned model, the saving
-would be smaller. The in-app **AI scorecard** reproduces these figures live.
+The claim the data supports is the **AI's share of the work in the assisted
+condition: 105 of 107 boxes (98%) came from the detector, each confirmed with a
+single click.** As an *illustrative* per-box cost, a hand-drawn box is a two-corner
+drag (~2 clicks) while an accepted proposal is ~1 click, so per confirmed box the
+assisted condition used roughly half the interactions — but this compares different
+images and is not a paired measurement. The high accept rate reflects an accurate
+detector (0.78 mAP) on held-out images from its own domain; it is not evidence of
+precision in general, and on a harder domain, or with the open-vocabulary tier, the
+saving would be smaller. The in-app **AI scorecard** shows the provenance live.
 
 **What this does and does not establish.** It establishes that, for an accurate
-detector on in-domain images, assisted labeling takes substantially fewer
-interactions than drawing by hand. It does **not** establish a general time
-saving: it is one annotator on 12 un-stratified images, and interaction count is a
-proxy for effort, not wall-clock time. A larger, multi-annotator, difficulty-
-stratified, timed study is the clear next step (§6).
+detector on in-domain images, the AI can produce the large majority of the boxes at
+one click each. It does **not** establish a general time saving: one annotator, a
+small between-image sample, interaction count as a proxy for effort rather than
+wall-clock time, and no difficulty stratification. We deliberately report **no
+single "N× faster" headline**, because the between-image design does not support
+one. A larger, multi-annotator, difficulty-stratified, *paired* (same image in both
+conditions) timed study is the clear next step (§6).
 
 ![The project Insights page: headline counts, labeling progress, class balance, object-size and labels-per-image distributions, how each label was made (hand vs AI-then-confirmed), and pre-export checks — all computed from label provenance, no model run.](figures/03_insights.png)
 

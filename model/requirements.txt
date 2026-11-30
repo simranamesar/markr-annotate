@@ -3,7 +3,7 @@
 # For a bare-metal run, install torch/torchvision for your platform first, e.g.:
 #   pip install torch torchvision            (CUDA build on a GPU box)
 #   pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-transformers>=4.44
+transformers==4.46.3          # pinned: the GroundingDINO + SAM pipelines were tested on this
 opencv-python-headless>=4.9
 fastapi==0.115.5
 uvicorn[standard]==0.32.1

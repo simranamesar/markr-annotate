@@ -247,10 +247,16 @@ def update_class(class_id: int, patch: ClassPatch):
 @app.delete("/api/classes/{class_id}")
 def delete_class(class_id: int):
     conn = db.get_conn()
+    # Annotations reference classes without ON DELETE CASCADE, so with foreign
+    # keys enforced a plain class delete fails once the label is in use. Remove
+    # its annotations first (the UI already warns this will happen).
+    n = conn.execute("SELECT COUNT(*) FROM annotations WHERE class_id=?",
+                     (class_id,)).fetchone()[0]
+    conn.execute("DELETE FROM annotations WHERE class_id=?", (class_id,))
     conn.execute("DELETE FROM classes WHERE id=?", (class_id,))
     conn.commit()
     conn.close()
-    return {"deleted": class_id}
+    return {"deleted": class_id, "annotations_removed": n}
 
 
 # ---------------- Images ----------------
@@ -342,9 +348,20 @@ def list_annotations(image_id: int):
 @app.post("/api/images/{image_id}/annotations")
 def create_annotation(image_id: int, payload: AnnotationIn):
     conn = db.get_conn()
-    if not conn.execute("SELECT 1 FROM images WHERE id=?", (image_id,)).fetchone():
+    img = conn.execute("SELECT project_id FROM images WHERE id=?", (image_id,)).fetchone()
+    if not img:
         conn.close()
         raise HTTPException(404, "no such image")
+    # The class must belong to the same project as the image — projects own their
+    # own vocabularies, so a Project A label cannot be used on a Project B image.
+    cls = conn.execute("SELECT project_id FROM classes WHERE id=?",
+                       (payload.class_id,)).fetchone()
+    if not cls:
+        conn.close()
+        raise HTTPException(400, "no such class")
+    if cls["project_id"] != img["project_id"]:
+        conn.close()
+        raise HTTPException(400, "class belongs to a different project than the image")
     t = db.now()
     cur = conn.execute(
         "INSERT INTO annotations (image_id, class_id, bbox, segmentation,"
