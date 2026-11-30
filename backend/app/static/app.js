@@ -63,6 +63,7 @@ async function init() {
   document.getElementById("undo").onclick = undoLast;
   document.getElementById("delete-sel").onclick = deleteSelected;
   document.getElementById("preannotate").onclick = preAnnotate;
+  document.getElementById("preannotate-all").onclick = preAnnotateAll;
   document.getElementById("mask-boxes").onclick = maskBoxes;
 
   // keyboard-shortcuts help overlay
@@ -396,6 +397,8 @@ async function checkModel() {
     if (dot) dot.classList.toggle("on", modelOK);
   } catch { modelOK = false; }
   document.getElementById("preannotate").disabled = !modelOK;
+  const pa = document.getElementById("preannotate-all");
+  if (pa) pa.disabled = !modelOK;
   const mb = document.getElementById("mask-boxes");
   if (mb) mb.disabled = !modelOK;
   const smartBtn = document.querySelector('[data-tool="smart"]');
@@ -596,6 +599,34 @@ async function preAnnotate() {
     toast("Pre-annotation failed: " + err.message, "err");
   } finally {
     btn.disabled = false; btn.textContent = "Pre-annotate (AI)";
+  }
+}
+
+// Batch: run the detector over every image in the project, then the user just
+// pages through and accepts/corrects — no per-image Pre-annotate click.
+async function preAnnotateAll() {
+  if (!modelOK) { toast("Pre-annotate needs the model service running", "err"); return; }
+  if (currentModel === "open_vocab" && !classes.length) {
+    toast("Add at least one label first", "err"); return; }
+  const pid = PROJECT || (currentProject && currentProject.id);
+  if (!confirm("Run the detector over every image in this project? (skips images that already have annotations)")) return;
+  const btn = document.getElementById("preannotate-all");
+  btn.disabled = true; btn.textContent = "Pre-annotating…";
+  try {
+    const conf = parseFloat(document.getElementById("conf").value);
+    const url = `api/projects/${pid}/preannotate_all?conf=${conf}` +
+      (currentModel === "open_vocab" ? "&model=open_vocab" : `&model=${encodeURIComponent(currentModel)}`);
+    const res = await fetch(url, { method: "POST" });
+    if (!res.ok) throw new Error(await res.text());
+    const d = await res.json();
+    await loadImages();
+    if (image) { annotations = await (await fetch(`api/images/${image.id}/annotations`)).json();
+      redraw(); renderAnnList(); refreshCount(); refreshLabelCounts(); }
+    toast(`Pre-annotated ${d.processed} image(s): ${d.proposals_created} proposals (skipped ${d.skipped_images})`, "ok");
+  } catch (e) {
+    toast("Pre-annotate all failed: " + e.message, "err");
+  } finally {
+    btn.disabled = !modelOK; btn.textContent = "Pre-annotate all";
   }
 }
 
@@ -941,10 +972,11 @@ function logEvent(ev) {
 }
 async function flushEffort() {
   if (!image || !effort.open) return;
+  const open = effort.open; effort.open = null;   // clear first: one image_done per image, no double-log
   await fetch(`api/events`, { method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ image_id: image.id, type: "image_done", mode: effort.mode,
-      t_start: effort.open / 1000, t_end: performance.now() / 1000, clicks: effort.clicks }) });
+      t_start: open / 1000, t_end: performance.now() / 1000, clicks: effort.clicks }) });
 }
 window.addEventListener("beforeunload", () => { flushEffort(); });
 

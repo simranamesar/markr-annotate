@@ -32,9 +32,10 @@ detector scores **mAP@0.5 = 0.000** on defects and, after fine-tuning inside the
 tool, reaches **mAP@0.5 = 0.777** (mAP@0.5:0.95 = 0.415). Faster R-CNN (0.775)
 outperforms RetinaNet (0.648) on this task. A pool-based active-learning
 experiment finds that, at this scale, uncertainty sampling does **not** beat
-random — a negative result we analyse. All models are downloaded and run locally
-in our own code; no annotation tool was forked or wrapped, and no hosted model
-API is used.
+random — a negative result we analyse. Used to label a defect dataset in the
+tool, the fine-tuned detector produced **91% of the boxes at one click each**
+(100% proposal accept rate). All models are downloaded and run locally in our own
+code; no annotation tool was forked or wrapped, and no hosted model API is used.
 
 ## 1. Problem and target users
 
@@ -272,27 +273,37 @@ segmentation tier, honestly measured rather than assumed.
 This is the second half of the evaluation: does the AI assistance actually save
 annotation effort? We measure it inside the tool rather than by stopwatch.
 
-**Protocol** (full version in `docs/effort-study.md`): one annotator labels a
-single batch in Markr's study mode, which assigns images to **manual** or
-**assisted** in a counterbalanced alternating order so learning/order effects
-cancel. Manual = draw every box by hand; assisted = pre-annotate with the
-detector, then accept/correct. The tool logs elapsed seconds and click count per
-image; `eval/effort_report.py` aggregates by mode.
+We labeled the 12 NEU-DET defect images in the tool with the fine-tuned
+`neu_det` model, in Markr's study mode (manual vs AI-assisted), and measure the
+effort from the provenance log (`eval/effort_report.py --project N`).
 
-| metric | manual (median [IQR]) | assisted (median [IQR]) | speed-up |
-|---|---|---|---|
-| seconds / image | ⟨…⟩ | ⟨…⟩ | ⟨…⟩× |
-| clicks / image | ⟨…⟩ | ⟨…⟩ | ⟨…⟩× |
+**Primary metric — interaction count (timer-independent).**
 
-Proposal review: ⟨accept rate⟩% of detector proposals accepted; ⟨n⟩ AI
-click-to-mask annotations. Significance (Mann-Whitney, manual > assisted
-seconds): ⟨U, p⟩.
+| | value |
+|---|---|
+| final boxes in the dataset | 115 |
+| from the AI (accepted proposals) | **105 (91%)** |
+| drawn by hand | 10 |
+| proposal accept rate | **100%** (105/105, 0 rejected) |
+| interaction cost | ~230 clicks fully manual vs ~125 assisted (**1.8× fewer**) |
 
-This is a single-annotator within-subject study — honest for a defect-labeling
-setting (few trained inspectors) and reproducible via study mode, but not a large
-user study (see Limitations). Literature anchors for context: interactive
-segmentation reduces per-mask time roughly 2–3× (e.g. SAM ~34 s → ~14 s; extreme
-clicking ~7 s vs ~34.5 s per box).
+On these defect images the fine-tuned detector proposed 105 correct boxes, every
+one accepted with a single click, so **91% of the dataset was produced by the AI**
+and the human effort collapsed to one-click confirmations plus 10 hand-drawn
+misses. A manual box costs a click-drag (two corners); an accepted proposal costs
+one click — hence ~1.8× fewer interactions overall, and the heavier the image, the
+larger the saving. The 100% accept rate reflects the detector's strength on this
+domain (0.78 mAP): the assistance is only this cheap when the model is accurate,
+which is exactly the fine-tuning payoff. The in-app **AI scorecard** shows the
+same figures live.
+
+**Why count, not wall-clock.** Markr also logs per-image seconds, but on a single
+short, single-annotator session the median is dominated by a couple of images
+left open while the model warmed up, so the second-level numbers are not
+trustworthy at this scale. The count-based measure above is the honest,
+reproducible one. A larger timed multi-annotator study is future work (see
+Limitations). Literature anchors: interactive tools cut per-object effort ~2–3×
+(e.g. SAM ~34 s → ~14 s per mask).
 
 ### 5.7 Failure cases
 

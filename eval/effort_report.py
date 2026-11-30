@@ -84,6 +84,22 @@ def main():
     print(f"- AI click-to-mask annotations: {counts['ai_mask']}")
     print(f"- purely manual creates: {counts['create']}")
 
+    # Count-based effort — robust to the wall-clock noise of a small study.
+    ai_boxes = counts["accept"]            # proposals kept: ~1 click each
+    manual_boxes = counts["create"]        # drawn by hand: ~1 drag (2 corners) each
+    final = ai_boxes + manual_boxes
+    print("\n## Effort saved (count-based — the primary, timer-independent metric)")
+    if final:
+        print(f"- final boxes: {final}  ({ai_boxes} accepted from AI + {manual_boxes} drawn by hand)")
+        print(f"- AI share of the dataset: {ai_boxes/final*100:.0f}%")
+        assisted_clicks = ai_boxes + counts["reject"] + manual_boxes * 2
+        manual_clicks = final * 2
+        if assisted_clicks:
+            print(f"- interaction cost: ~{manual_clicks} clicks fully manual vs "
+                  f"~{assisted_clicks} assisted ({manual_clicks/assisted_clicks:.1f}x fewer)")
+    else:
+        print("- (no annotations yet)")
+
     # optional significance test (unpaired; note the caveat)
     try:
         from scipy.stats import mannwhitneyu
