@@ -32,10 +32,10 @@ python scripts/train_detector.py --coco data/neu_det_coco/annotations.json \
 # improve-loop: mAP vs amount of labeled data
 python scripts/improve_loop.py --coco ... --images ... --fractions 0.1,0.25,0.5,1.0 --epochs 12
 
-# active learning: uncertainty vs random sampling (writes active_learning.csv/.png)
+# active learning: uncertainty vs random sampling (writes eval/results/active_learning.csv/.png)
 python scripts/active_learning.py --coco ... --images ... --seed-size 20 --batch 20 --rounds 4 --epochs 8
 
-# architecture comparison: Faster R-CNN vs RetinaNet (writes model_comparison.csv)
+# architecture comparison: Faster R-CNN vs RetinaNet (writes eval/results/model_comparison.csv)
 python scripts/compare_models.py --coco ... --images ... --archs faster_rcnn,retinanet --epochs 12
 
 # SAM variant comparison: run sam_noc.py twice with different SAM checkpoints

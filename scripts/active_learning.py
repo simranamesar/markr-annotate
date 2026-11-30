@@ -5,7 +5,7 @@ Pool-based experiment. Start from a small seed set; each round, train on the
 labeled set, evaluate mAP on a fixed holdout, then add the next batch — chosen
 either at random or by the current model's uncertainty (1 - mean top-k box
 score). Two curves on the same holdout show whether uncertainty sampling reaches
-the same mAP with fewer labels. Writes active_learning.csv + .png.
+the same mAP with fewer labels. Writes eval/results/active_learning.csv + .png.
 
 Usage:
     python scripts/active_learning.py --coco data/neu_det_coco/annotations.json \
@@ -58,7 +58,7 @@ def main():
     ap.add_argument("--epochs", type=int, default=8)
     ap.add_argument("--holdout-frac", type=float, default=0.2)
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--out", default="active_learning")
+    ap.add_argument("--out", default="eval/results/active_learning")
     args = ap.parse_args()
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -76,6 +76,7 @@ def main():
                                  holdout_ds, device, args.batch, args.rounds,
                                  args.epochs, names, args.seed)
 
+    import os as _os; _os.makedirs(_os.path.dirname(args.out) or ".", exist_ok=True)
     with open(f"{args.out}.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=["strategy", "round", "n_labeled", "mAP_50"])
         w.writeheader(); w.writerows(all_rows)

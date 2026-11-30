@@ -125,7 +125,7 @@ def main():
         "failures@20": failures,
     }
     print(json.dumps(result, indent=2))
-    import pathlib; pathlib.Path("eval_sam_noc.json").write_text(json.dumps(result, indent=2))
+    import pathlib, os; os.makedirs("eval/results", exist_ok=True); pathlib.Path("eval/results/eval_sam_noc.json").write_text(json.dumps(result, indent=2))
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@ Fixes a holdout set, then trains on growing fractions of the remaining labels
 same holdout each round. This is the headline experiment: it shows the model
 getting better as the human corrects more, a miniature SAM data-engine loop.
 
-Writes results.csv and improve_loop.png.
+Writes eval/results/improve_loop.csv and .png.
 
 Usage:
     python scripts/improve_loop.py \
@@ -29,7 +29,7 @@ def main():
     ap.add_argument("--epochs", type=int, default=8)
     ap.add_argument("--holdout-frac", type=float, default=0.2)
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--out", default="improve_loop")
+    ap.add_argument("--out", default="eval/results/improve_loop")
     args = ap.parse_args()
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -52,6 +52,7 @@ def main():
                      "mAP_50": round(m["mAP_50"], 4),
                      "mAP_50_95": round(m["mAP_50_95"], 4)})
 
+    import os as _os; _os.makedirs(_os.path.dirname(args.out) or ".", exist_ok=True)
     with open(f"{args.out}.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=["fraction", "n_train", "mAP_50", "mAP_50_95"])
         w.writeheader(); w.writerows(rows)

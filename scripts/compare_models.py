@@ -27,7 +27,7 @@ def main():
     ap.add_argument("--epochs", type=int, default=12)
     ap.add_argument("--holdout-frac", type=float, default=0.2)
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--out", default="model_comparison")
+    ap.add_argument("--out", default="eval/results/model_comparison")
     args = ap.parse_args()
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -54,6 +54,7 @@ def main():
         print(f"  {arch}: mAP@0.5={m['mAP_50']:.3f} mAP@0.5:0.95={m['mAP_50_95']:.3f} "
               f"({n_params:.1f}M params, {train_s:.0f}s)")
 
+    import os as _os; _os.makedirs(_os.path.dirname(args.out) or ".", exist_ok=True)
     with open(f"{args.out}.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=["arch", "mAP_50", "mAP_50_95", "params_M", "train_sec"])
         w.writeheader(); w.writerows(rows)
