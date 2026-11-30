@@ -21,7 +21,7 @@ from pydantic import BaseModel
 from . import db
 from . import assist_client
 from .models import ClassIn, ClassPatch, AnnotationIn, EventIn, ProjectIn, ProjectPatch
-from .export import build_coco, build_yolo
+from .export import build_coco, build_yolo, build_voc
 
 BASE = Path(__file__).resolve().parent
 DATA = BASE.parent.parent / "data"
@@ -725,6 +725,21 @@ def export_yolo(segmentation: bool = Query(False), project_id: int | None = None
     return Response(
         buf.read(), media_type="application/zip",
         headers={"Content-Disposition": "attachment; filename=yolo_export.zip"},
+    )
+
+
+@app.get("/api/export/voc")
+def export_voc(project_id: int | None = None):
+    images, anns, classes = _gather(_resolve_project(project_id))
+    files = build_voc(images, anns, classes)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, content in files.items():
+            z.writestr(f"Annotations/{name}", content)
+    buf.seek(0)
+    return Response(
+        buf.read(), media_type="application/zip",
+        headers={"Content-Disposition": "attachment; filename=voc_export.zip"},
     )
 
 

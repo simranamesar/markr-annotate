@@ -6,6 +6,7 @@ our own code; pycocotools is only used by the evaluation scripts, not here.
 """
 import json
 from typing import Any
+from xml.sax.saxutils import escape
 
 
 def _seg_to_bbox_area(segmentation, bbox):
@@ -117,5 +118,56 @@ def build_yolo(images: list[dict], annotations: list[dict],
         stem = im["filename"].rsplit(".", 1)[0]
         out[f"{stem}.txt"] = "\n".join(per_image[im["id"]]) + (
             "\n" if per_image[im["id"]] else ""
+        )
+    return out
+
+
+def build_voc(images: list[dict], annotations: list[dict],
+              classes: list[dict]) -> dict[str, str]:
+    """Return {xml_filename: contents} in Pascal VOC format (one XML per image).
+
+    VOC is a detection format, so only bounding boxes are written (segmentation
+    is kept in the COCO/YOLO exports). All XML is built in our own code.
+    """
+    name_of = {c["id"]: c["name"] for c in classes}
+    im_by_id = {im["id"]: im for im in images}
+    per_image: dict[int, list[str]] = {im["id"]: [] for im in images}
+
+    for a in annotations:
+        if a.get("status") == "rejected":
+            continue
+        im = im_by_id.get(a["image_id"])
+        if not im:
+            continue
+        name = name_of.get(a["class_id"])
+        if name is None:
+            continue
+        x, y, w, h = a["bbox"]
+        xmin, ymin = int(round(x)), int(round(y))
+        xmax, ymax = int(round(x + w)), int(round(y + h))
+        per_image[a["image_id"]].append(
+            "  <object>\n"
+            f"    <name>{escape(str(name))}</name>\n"
+            "    <pose>Unspecified</pose>\n    <truncated>0</truncated>\n"
+            "    <difficult>0</difficult>\n"
+            f"    <bndbox>\n      <xmin>{xmin}</xmin>\n      <ymin>{ymin}</ymin>\n"
+            f"      <xmax>{xmax}</xmax>\n      <ymax>{ymax}</ymax>\n    </bndbox>\n"
+            "  </object>"
+        )
+
+    out: dict[str, str] = {}
+    for im in images:
+        stem = im["filename"].rsplit(".", 1)[0]
+        objs = "\n".join(per_image[im["id"]])
+        out[f"{stem}.xml"] = (
+            "<annotation>\n"
+            "  <folder>images</folder>\n"
+            f"  <filename>{escape(str(im['filename']))}</filename>\n"
+            "  <source><database>Markr</database></source>\n"
+            f"  <size>\n    <width>{im['width']}</width>\n"
+            f"    <height>{im['height']}</height>\n    <depth>3</depth>\n  </size>\n"
+            "  <segmented>0</segmented>\n"
+            + (objs + "\n" if objs else "")
+            + "</annotation>\n"
         )
     return out

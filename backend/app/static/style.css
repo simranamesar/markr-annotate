@@ -320,3 +320,21 @@ details > summary { cursor: pointer; color: var(--ink-2); font-size: 12.5px; mar
 .ann-controls { display: flex; align-items: center; justify-content: space-between;
   gap: 8px; margin-bottom: 8px; font-size: 12px; }
 .ann-controls .chk { display: inline-flex; align-items: center; gap: 5px; color: var(--ink-2); cursor: pointer; }
+
+/* keyboard-shortcuts help overlay */
+.overlay { position: fixed; inset: 0; background: rgba(15,23,42,.55);
+  display: flex; align-items: center; justify-content: center; z-index: 100; }
+.overlay[hidden] { display: none; }
+.help-card { background: var(--surface, #fff); border: 1px solid var(--line);
+  border-radius: 12px; padding: 20px 22px; width: min(460px, 92vw);
+  box-shadow: 0 20px 60px rgba(0,0,0,.3); }
+.help-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.help-head h2 { margin: 0; font-size: 17px; }
+.help-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 18px; }
+.help-grid > div { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); }
+.help-grid span { color: var(--ink-1, inherit); }
+kbd { font-family: var(--mono); font-size: 11px; background: var(--surface-3);
+  border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px;
+  padding: 1px 6px; min-width: 16px; text-align: center; color: var(--ink-1); }
+.help-tip { margin: 16px 0 0; font-size: 12px; color: var(--ink-3); line-height: 1.5;
+  border-top: 1px solid var(--line); padding-top: 12px; }

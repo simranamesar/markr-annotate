@@ -63,6 +63,13 @@ async function init() {
   document.getElementById("delete-sel").onclick = deleteSelected;
   document.getElementById("preannotate").onclick = preAnnotate;
   document.getElementById("mask-boxes").onclick = maskBoxes;
+
+  // keyboard-shortcuts help overlay
+  document.getElementById("help-btn").onclick = () => toggleHelp(true);
+  document.getElementById("help-close").onclick = () => toggleHelp(false);
+  document.getElementById("help-overlay").addEventListener("click", e => {
+    if (e.target.id === "help-overlay") toggleHelp(false);
+  });
   document.getElementById("mode").onchange = e => { effort.mode = e.target.value; };
   document.getElementById("upload").onchange = handleUpload;
   document.getElementById("empty-upload").onclick = () => document.getElementById("upload").click();
@@ -114,7 +121,7 @@ async function loadProject() {
   } catch { /* fall back to a nameless default project */ }
   // make the export links carry this project
   const map = { "exp-coco": "api/export/coco", "exp-yolo-box": "api/export/yolo?segmentation=false",
-                "exp-yolo-mask": "api/export/yolo?segmentation=true" };
+                "exp-yolo-mask": "api/export/yolo?segmentation=true", "exp-voc": "api/export/voc" };
   for (const [id, base] of Object.entries(map)) {
     const a = document.getElementById(id);
     if (a) a.href = base + (PROJECT ? (base.includes("?") ? "&" : "?") + `project_id=${PROJECT}` : "");
@@ -506,7 +513,17 @@ function selectClassByIndex(i) {
   updateClassChip();
   toast(`class: ${classes[i].name}`);
 }
+function toggleHelp(show) {
+  const ov = document.getElementById("help-overlay");
+  if (!ov) return;
+  if (show === undefined) show = ov.hidden;
+  ov.hidden = !show;
+}
+
 function onKey(e) {
+  if (e.key === "Escape" && !document.getElementById("help-overlay").hidden) {
+    toggleHelp(false); return;
+  }
   if (e.key === "Enter") {
     if (draft && tool === "polygon") finishPolygon();
     else if (smart && smart.preview) commitSmart();
@@ -515,6 +532,7 @@ function onKey(e) {
   // shortcuts (ignored while typing in a field)
   const t = document.activeElement;
   if (t && /INPUT|SELECT|TEXTAREA/.test(t.tagName)) return;
+  if (e.key === "?") { toggleHelp(); return; }
   if (e.key === "b") selectTool("box");
   else if (e.key === "p") selectTool("polygon");
   else if (e.key === "m" && modelOK) selectTool("smart");

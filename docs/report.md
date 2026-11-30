@@ -39,12 +39,11 @@ API is used.
 ## 1. Problem and target users
 
 Labeling images with boxes and masks is slow and tedious, and for specialized
-domains it also needs expertise. Surveys report that the large majority of
-computer-vision teams find annotation painful and that a large share of labeled
-data is never used. Commercial platforms (Scale, V7, Encord, SuperAnnotate) are
-sales-led or priced per seat; open-source tools (CVAT, Label Studio) are free
-but require ML engineering to attach models, and — crucially — **none publish a
-measured speed-up with a stated method**.
+domains it also needs expertise — data annotation is widely cited as one of the
+main bottlenecks in applied computer-vision projects. Commercial platforms
+(Scale, V7, Encord, SuperAnnotate) are sales-led or priced per seat; open-source
+tools (CVAT, Label Studio) are free but require ML engineering to attach models,
+and — crucially — **none publish a measured speed-up with a stated method**.
 
 **Target user:** a solo ML practitioner, student or small lab building a
 detection/segmentation dataset of a few hundred to a few thousand images,
@@ -79,7 +78,7 @@ product's purpose.
 | Confidence slider | Threshold for pre-annotation proposals | Trade precision vs recall of proposals to taste |
 | Metrics view | Charts training / improve-loop / active-learning results in-app | See the model improving without leaving the tool |
 | Keyboard shortcuts | b/p/m tools, a pre-annotate, arrows to page images | Faster labeling |
-| Export | COCO JSON (boxes + masks), YOLO (boxes/masks) | Standard formats; the exported dataset is a deliverable |
+| Export | COCO JSON (boxes + masks), YOLO (boxes/masks), Pascal VOC (boxes) | Standard formats; the exported dataset is a deliverable |
 
 Design precedents (reported in the literature, not copied): the SAM data engine
 (model pre-labels → human verifies → retrain), confidence-gated proposals, and a
@@ -158,6 +157,8 @@ The COCO detector detects **no** defects (they are not COCO classes), so the
 "before" is a true zero. Fine-tuning inside the tool lifts it to a strong
 detector. Training converges smoothly (holdout mAP@0.5 by epoch: 0.741 @3,
 0.772 @6, 0.777 @9, 0.772 @12); the best checkpoint (epoch 9) is saved and served.
+(The saved checkpoint re-evaluated with `per_class_ap.py` scores 0.778 overall —
+the 0.777/0.778 difference is eval-run rounding, not a second model.)
 
 **Per-class breakdown** (`scripts/per_class_ap.py`, same holdout). Overall mAP
 hides large per-defect differences:
@@ -231,11 +232,39 @@ Faster R-CNN clearly outperforms RetinaNet on this small-object defect task at a
 similar cost, justifying it as Markr's default detector. SAM ViT-B vs a lighter
 variant is compared via `eval/sam_noc.py` with different `MARKR_SAM_MODEL`.
 
-### 5.5 SAM mask quality — simulated clicks ⟨TODO⟩
+### 5.5 SAM mask quality — simulated clicks (a second negative result)
 
-Protocol (RITM): first click at the object's interior centre, each next click at
-the largest error region, up to 20. Report mIoU after 1/3/5 clicks and NoC@0.85 /
-NoC@0.90 on a set with mask ground truth (Severstal / COCO). Script: `eval/sam_noc.py`.
+We evaluate SAM click-to-mask quantitatively on a domain with mask ground truth:
+60 Severstal steel-defect images (`scripts/severstal_to_coco.py` converts the
+Kaggle RLE masks to COCO). The RITM simulated-click protocol
+(`eval/sam_noc.py`) places the first click at the mask's interior centre and each
+next click at the largest error region, up to 20, measuring IoU after each
+(56 defect masks):
+
+| metric | value |
+|---|---|
+| mIoU @ 1 click | 0.238 |
+| mIoU @ 3 clicks | 0.280 |
+| mIoU @ 5 clicks | 0.293 |
+| NoC@0.85 / NoC@0.90 | 20 / 20 (cap) |
+| masks reaching 0.90 IoU within 20 clicks | 0 / 56 |
+
+**Zero-shot SAM transfers poorly to steel surface defects** — mIoU stays below 0.3
+and no mask reaches 0.85 IoU even after 20 clicks. This is expected and
+informative: SAM was trained to segment well-bounded natural objects, whereas
+these defects are thin, low-contrast, diffuse and often span the full 1600-px
+width with no clear boundary for clicks to snap to, so extra clicks add little.
+Two honesty caveats: (1) the GT groups all same-class regions in an image into one
+instance, so a single click cannot cover disjoint regions — a per-connected-
+component eval would raise the absolute numbers but not the conclusion; (2) the GT
+masks are polygon-approximated.
+
+**Takeaway.** SAM is the right tool for the general-purpose / natural-image assist
+(its design), but industrial defect segmentation needs a domain-specific model —
+the same lesson as the detector (COCO→fine-tune). It also argues for **box-prompted
+SAM** (Markr's "Masks from boxes") over bare point clicks, and for a trained
+segmentation head as future work. This stands as a useful limit of the pretrained
+segmentation tier, honestly measured rather than assumed.
 
 ### 5.6 Effort saved — manual vs assisted ⟨TODO: paste table from eval/effort_report.py⟩
 
@@ -278,17 +307,31 @@ clicking ~7 s vs ~34.5 s per box).
   future work).
 - The effort study uses a single annotator (within-subject, counterbalanced); it
   is domain-faithful and reproducible but not a large multi-user study.
-- SAM runs at ViT-B for speed; a larger SAM would give better masks at higher cost.
+- SAM runs at ViT-B for speed; a larger SAM would give better masks at higher
+  cost. More fundamentally, zero-shot SAM segments steel defects poorly (§5.5) —
+  masks on this domain need box prompts or a trained segmentation head.
 - The tool is image-only (per the brief) and single-user by design.
 
 ## 7. References
 
-Models & datasets: GroundingDINO (Liu et al., 2023, open-vocabulary detection);
-SAM (Kirillov et al., 2023); SAM 2 (Ravi et al., 2024);
-Faster R-CNN (Ren et al., 2015); COCO (Lin et al., 2014); NEU-DET (Song & Yan);
-Severstal Steel Defect Detection (Kaggle, 2019). Libraries: FastAPI, PyTorch,
-torchvision, Hugging Face Transformers, OpenCV, pycocotools, Pillow, NumPy.
-⟨add full citations, URLs and licences⟩
+**Models (pretrained, downloaded and run locally):**
+- Liu et al., "Grounding DINO: Marrying DINO with Grounded Pre-Training for Open-Set Object Detection," arXiv:2303.05499, 2023. Weights: `IDEA-Research/grounding-dino-tiny` (Apache-2.0), https://huggingface.co/IDEA-Research/grounding-dino-tiny
+- Kirillov et al., "Segment Anything," ICCV 2023, arXiv:2304.02643. Weights: `facebook/sam-vit-base` (Apache-2.0), https://huggingface.co/facebook/sam-vit-base
+- Ren et al., "Faster R-CNN: Towards Real-Time Object Detection with Region Proposal Networks," NeurIPS 2015, arXiv:1506.01497. Implementation: torchvision `fasterrcnn_resnet50_fpn` (BSD-3-Clause).
+- Lin et al., "Focal Loss for Dense Object Detection" (RetinaNet), ICCV 2017, arXiv:1708.02002. Implementation: torchvision `retinanet_resnet50_fpn_v2` (BSD-3-Clause).
+
+**Datasets:**
+- Song & Yan, "A noise robust method based on completed local binary patterns for hot-rolled steel strip surface defects," Applied Surface Science, 2013. NEU-DET, IEEE DataPort DOI 10.21227/j84r-f770.
+- Lin et al., "Microsoft COCO: Common Objects in Context," ECCV 2014, arXiv:1405.0312.
+- Severstal: Steel Defect Detection, Kaggle, 2019, https://www.kaggle.com/c/severstal-steel-defect-detection (mask ground truth for the SAM evaluation, §5.5).
+
+**Libraries:** FastAPI (MIT), PyTorch & torchvision (BSD-3-Clause), Hugging Face
+Transformers (Apache-2.0), pycocotools (BSD-2-Clause), OpenCV (Apache-2.0),
+Pillow (HPND/MIT-CMU), NumPy (BSD-3-Clause).
+
+**Our artifacts:** source code https://github.com/simranamesar/markr-annotate ;
+fine-tuned detector https://huggingface.co/samesar/markr-neu-det-detector ;
+annotated dataset https://huggingface.co/datasets/samesar/markr-annotated-dataset
 
 No existing annotation tool was forked, wrapped or configured; all models are
 downloaded and run in our own code; no hosted model API is used.
