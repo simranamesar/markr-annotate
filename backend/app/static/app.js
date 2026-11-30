@@ -95,6 +95,9 @@ async function loadProject() {
   try {
     const projects = await (await fetch("api/projects")).json();
     const p = PROJECT ? projects.find(x => String(x.id) === String(PROJECT)) : projects[0];
+    // Stale ?project= (deleted project) — drop back to the default project so
+    // the URL and the data the user sees stay in sync.
+    if (PROJECT && !p) { location.replace("app"); return; }
     currentProject = p || null;
     const sel = document.getElementById("project-select");
     if (sel) {
@@ -376,12 +379,19 @@ async function checkModel() {
 
 // ---------------- images ----------------
 async function handleUpload(e) {
-  for (const file of e.target.files) {
+  const files = [...e.target.files];
+  let ok = 0, fail = 0;
+  for (const file of files) {
     const fd = new FormData(); fd.append("file", file);
-    await fetch(`api/images${pq("?")}`, { method: "POST", body: fd });
+    try {
+      const r = await fetch(`api/images${pq("?")}`, { method: "POST", body: fd });
+      if (r.ok) ok++; else { fail++; console.error("upload failed:", await r.text()); }
+    } catch (err) { fail++; console.error("upload error:", err); }
   }
   e.target.value = "";
   await loadImages();
+  if (fail) toast(`${ok} uploaded, ${fail} failed — see console`, "err");
+  else if (ok) toast(`${ok} image${ok > 1 ? "s" : ""} uploaded`, "ok");
 }
 
 async function loadImages() {

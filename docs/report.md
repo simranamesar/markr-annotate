@@ -151,6 +151,17 @@ The COCO detector detects **no** defects (they are not COCO classes), so the
 detector. Training converges smoothly (holdout mAP@0.5 by epoch: 0.741 @3,
 0.772 @6, 0.777 @9, 0.772 @12); the best checkpoint (epoch 9) is saved and served.
 
+**Per-class breakdown** ⟨TODO: paste from `scripts/per_class_ap.py`⟩. Overall mAP
+hides per-defect difficulty, so we report AP per class on the same holdout:
+
+| class | AP@0.5 | AP@0.5:0.95 | GT boxes |
+|---|---|---|---|
+| ⟨…⟩ | ⟨…⟩ | ⟨…⟩ | ⟨…⟩ |
+
+We expect the visually distinctive defects (e.g. patches, inclusion) to score
+highest and the low-contrast / texture-like ones (crazing, rolled-in scale) to
+lag — a difference that motivates the failure-case analysis in §5.7.
+
 ### 5.2 Data scaling — mAP vs amount of labeled data
 
 From the random-sampling arm of the active-learning run (fixed holdout, 8 epochs):
